@@ -61,17 +61,15 @@ def _direction_pattern(direction):
 
 
 def _visual_prompt(visual, direction, *, native, supplied_audio):
-    """Put the authored direction at the opening. Native H3 can read a single shot as prose."""
+    """Place the direction before the action, inside any supplied visual heading and shot cue."""
     label = _SHOT_VISUAL.search(visual)
     action = (visual[label.end():] if label else visual).strip()
     first = _FIRST_SHOT.match(action)
     if first:
         action = action[first.end():]
-    if native and not _SHOT_CUE.search(action):
-        preamble = visual[:label.start()].strip() if label else ""
-        local = "\n\n".join(part for part in (preamble, action) if part)
+    if native and not label and not first and not _SHOT_CUE.search(action):
         separator = " " if direction.endswith((".", "!", "?")) else "\n\n"
-        return separator.join(part for part in (direction, local) if part)
+        return separator.join(part for part in (direction, action) if part)
     if not label and not first and not supplied_audio:
         return "\n\n".join(part for part in (direction, visual) if part.strip())
 
@@ -111,7 +109,9 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
     repeated_direction = _direction_pattern(direction)
     shots = []
     audio = {}
-    header = "integrated_multimodal_description:"
+    continuous_take = not supplied_audio and bool(continuations) and all(continuations[1:])
+    header = "" if continuous_take else "integrated_multimodal_description:"
+    opening_cue = "[Shot 1]"
     preamble = ""
     shot_number = 1
     for index, (text, frame) in enumerate(zip(descriptions, frame_offsets, strict=True)):
@@ -124,6 +124,10 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
                     preamble = repeated_direction.sub("", preamble).strip()
                 header = label[0].strip()
             visual = visual[label.end():]
+        if index == 0 and continuous_take:
+            # Timed beats within one take can use the writer's opening format.
+            first = _FIRST_SHOT.match(visual.lstrip())
+            opening_cue = first[0].rstrip() if first else ""
         if repeated_direction:
             visual = repeated_direction.sub("", visual)
         generated = isinstance(text, AnalyzedMotionDirection) or bool(compact_shots and compact_shots[index])
@@ -139,7 +143,7 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
             if visual.rstrip(".").casefold() != "black screen" and (index or _VOCAL_CUE not in direction):
                 visual = _append_instruction(visual, _VOCAL_CUE)
         if index == 0:
-            shots.append(f"[Shot 1] {visual}".rstrip())
+            shots.append(" ".join(part for part in (opening_cue, visual) if part))
         else:
             milliseconds = round(frame * 1000 / H3_FPS)
             minute, rest = divmod(milliseconds, 60000)
@@ -155,7 +159,8 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
             entries = audio.setdefault(name, [])
             if value and value.upper() != "N/A" and value not in entries:
                 entries.append(value)
-    visual = "\n\n".join(part for part in (preamble, header + " " + "\n".join(shots)) if part)
+    body = " ".join(part for part in (header, "\n".join(shots)) if part)
+    visual = "\n\n".join(part for part in (preamble, body) if part)
     sections = [_visual_prompt(visual, direction, native=not supplied_audio, supplied_audio=supplied_audio)]
     if supplied_audio:
         audio["overall_soundscape"] = []

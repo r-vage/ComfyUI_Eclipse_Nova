@@ -2,6 +2,17 @@
 
 ## 2026-11-28
 
+### Version: 1.0.55
+
+- **Fix**
+  - Native H3 now keeps a single shot's supplied visual heading and `[Shot 1]` cue in the planned and final prompts. The global direction opens the action, and plain single-shot prompts stay in prose.
+- **Changed files**
+  - core/minimax_h3_prompts.py
+  - py/RvVideo_Timeline.py
+  - pyproject.toml
+
+## 2026-11-28
+
 ### Version: 1.0.54
 
 - **Fix**
