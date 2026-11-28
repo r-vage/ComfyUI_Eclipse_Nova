@@ -10,6 +10,7 @@ from .scene_motion_text import AnalyzedMotionDirection, compact_shot_observation
 
 _VISUAL_LABEL = re.compile(r"^\s*integrated_multimodal_description[ \t]*:", re.IGNORECASE)
 _AUDIO_LABEL = re.compile(r"^[ \t]*(overall_soundscape|non_diegetic_music)[ \t]*:[ \t]*", re.MULTILINE | re.IGNORECASE)
+_AUDIO_ORDER = ("overall_soundscape", "non_diegetic_music")
 _SHOT_VISUAL = re.compile(r"^[ \t]*(?:integrated_multimodal_description|detailed_description)[ \t]*:", re.MULTILINE | re.IGNORECASE)
 _SHOT_CUE = re.compile(r"\[shot\s*\d+\](?:\s*At\s+\d+:\d{2}(?:\.\d+)?\s*,?\s*(?:the shot cuts\.\s*)?)?\s*", re.IGNORECASE)
 _VOCAL_CUE = "Lip-sync each audible syllable. Rest the lips during vocal pauses."
@@ -22,12 +23,42 @@ def _append_instruction(text, instruction):
     return text + separator + instruction
 
 
+def _split_audio_sections(text):
+    fields = list(_AUDIO_LABEL.finditer(text))
+    visual = text[:fields[0].start()] if fields else text
+    sections = []
+    for index, field in enumerate(fields):
+        end = fields[index + 1].start() if index + 1 < len(fields) else len(text)
+        sections.append((field[1].lower(), text[field.end():end].strip()))
+    return visual, sections
+
+
+def native_sound_direction(global_prompt, sound_description):
+    """Read named audio from older global prompts and the dedicated manual input."""
+    visual, embedded = _split_audio_sections(global_prompt)
+    plain, fields = _split_audio_sections(sound_description)
+    manual = {key: value for key, value in fields if value}
+    if plain.strip():
+        manual["overall_soundscape"] = _append_instruction(plain.strip(), manual.get("overall_soundscape", ""))
+    return visual.rstrip(), {key: value for key, value in embedded if value} | manual
+
+
+def apply_native_sound(prompt, overrides):
+    visual, existing = _split_audio_sections(prompt)
+    visual = visual.rstrip()
+    if visual and not _SHOT_VISUAL.search(visual):
+        visual = f"integrated_multimodal_description: {visual}"
+    audio = dict(existing) | overrides
+    sections = [visual] if visual else []
+    sections.extend(f"{key}: {audio[key] or 'N/A'}" for key in _AUDIO_ORDER if key in audio)
+    return "\n\n".join(sections)
+
+
 def generation_prompt(scene, global_prompt, *, supplied_audio):
     """Assemble the editable prompt after scene observation and optional rewriting."""
     direction = global_prompt.strip()
-    audio_fields = list(_AUDIO_LABEL.finditer(scene))
-    boundary = audio_fields[0].start() if audio_fields else len(scene)
-    visual = scene[:boundary].rstrip()
+    visual, audio_fields = _split_audio_sections(scene)
+    visual = visual.rstrip()
     visual_end = len(visual)
     structured = _VISUAL_LABEL.match(visual)
     if not structured and not supplied_audio:
@@ -43,12 +74,7 @@ def generation_prompt(scene, global_prompt, *, supplied_audio):
     if not supplied_audio:
         return visual + scene[visual_end:]
 
-    music = "N/A"
-    for index, field in enumerate(audio_fields):
-        if field[1].lower() == "non_diegetic_music":
-            end = audio_fields[index + 1].start() if index + 1 < len(audio_fields) else len(scene)
-            music = scene[field.end():end].strip() or music
-            break
+    music = next((value or "N/A" for key, value in audio_fields if key == "non_diegetic_music"), "N/A")
     return f"{visual}\n\noverall_soundscape: N/A\n\nnon_diegetic_music: {music}"
 
 
@@ -64,8 +90,7 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
     preamble = ""
     shot_number = 1
     for index, (text, frame) in enumerate(zip(descriptions, frame_offsets, strict=True)):
-        fields = list(_AUDIO_LABEL.finditer(text))
-        visual = text[:fields[0].start()] if fields else text
+        visual, fields = _split_audio_sections(text)
         label = _SHOT_VISUAL.search(visual)
         if label:
             if index == 0:
@@ -105,10 +130,7 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
                 shot_number += 1
                 cue = f"[Shot {shot_number}] At {stamp}, the shot cuts."
             shots.append(f"{cue} {visual}".rstrip())
-        for field_index, field in enumerate(fields):
-            end = fields[field_index + 1].start() if field_index + 1 < len(fields) else len(text)
-            value = text[field.end():end].strip()
-            name = field[1].lower()
+        for name, value in fields:
             entries = audio.setdefault(name, [])
             if value and value.upper() != "N/A" and value not in entries:
                 entries.append(value)
@@ -116,7 +138,7 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
     sections.append(header + " " + "\n".join(shots))
     if supplied_audio:
         audio["overall_soundscape"] = []
-    for label in ("overall_soundscape", "non_diegetic_music"):
+    for label in _AUDIO_ORDER:
         if label in audio or supplied_audio:
             entries = audio.get(label, [])
             sections.append(f"{label}: {' '.join(entries) or 'N/A'}")

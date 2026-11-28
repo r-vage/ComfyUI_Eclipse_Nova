@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-11-28
+
+### Version: 1.0.53
+
+- **Feat**
+  - Video Timeline Generation Prompts accepts a separate Native H3 sound description. Manual soundscape and score fields follow the visual direction in each reviewed prompt and override the corresponding generated fields. It also recognizes labelled audio in older global directions.
+  - Video Timeline Native Conditioning can continue generated sound across motion-guided renders. The H3 audio VAE carries up to 0.75 seconds from the retained end of the preceding video, including parts reopened from a saved run.
+- **Changed files**
+  - Readme/Video_Timeline.md
+  - core/minimax_h3_clips.py
+  - core/minimax_h3_continuation.py
+  - core/minimax_h3_prompts.py
+  - core/video_timeline.py
+  - py/RvVideo_SceneTransitions.py
+  - py/RvVideo_Timeline.py
+  - pyproject.toml
+
 ## 2026-11-27
 
 ### Version: 1.0.52

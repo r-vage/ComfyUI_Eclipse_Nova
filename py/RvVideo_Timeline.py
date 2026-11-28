@@ -133,14 +133,20 @@ class RvVideo_TimelineGenerationPrompts(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(node_id="Video Timeline Generation Prompts [Eclipse Nova]", display_name="Video Timeline Generation Prompts",
             category=_CATEGORY, is_input_list=True,
-            inputs=[io.Custom(TIMELINE_TYPE).Input("timeline"), io.String.Input("descriptions", optional=True, force_input=True,
-                    tooltip="Optional scene descriptions from the prompt writer. Without this input the timeline uses its original scene directions.")],
+            inputs=[
+                io.Custom(TIMELINE_TYPE).Input("timeline"),
+                io.String.Input("descriptions", optional=True, force_input=True,
+                                tooltip="Optional scene descriptions from the prompt writer. Without this input the timeline uses its original scene directions."),
+                io.String.Input("sound_description", optional=True, force_input=True,
+                                tooltip="Native H3 only. Enter ambient sound as plain text, or use overall_soundscape: and non_diegetic_music: on separate lines. Each filled section overrides the corresponding scene audio after the visuals."),
+            ],
             outputs=[io.String.Output("prompts", is_output_list=True)],
             description="Apply global direction after scene description. Grouped H3 combines timed shots into one editable prompt. H3 lip-sync puts the global direction first, condenses long generated motion descriptions and cues vocal articulation in each grouped shot. Its soundscape is N/A.")
 
     @classmethod
-    def execute(cls, timeline, descriptions=None):
-        return io.NodeOutput(unwrap_value(timeline).generation_prompts(descriptions))
+    def execute(cls, timeline, descriptions=None, sound_description=None):
+        return io.NodeOutput(unwrap_value(timeline).generation_prompts(
+            descriptions, sound_description=unwrap_value(sound_description) or ""))
 
 
 class RvVideo_TimelineIO(io.ComfyNode):
@@ -190,7 +196,8 @@ class RvVideo_TimelineNativeConditioning(io.ComfyNode):
             inputs=[io.Custom(CLIP_PLAN_TYPE).Input("plan"), io.Int.Input("index", force_input=True),
                     io.Clip.Input("clip"), io.Vae.Input("vae"), io.Int.Input("width", force_input=True),
                     io.Int.Input("height", force_input=True), io.Image.Input("images", optional=True),
-                    io.Video.Input("previous", optional=True), io.Vae.Input("audio_vae", optional=True),
+                    io.Video.Input("previous", optional=True, tooltip="The retained parts supply motion and generated sound for a continued shot."),
+                    io.Vae.Input("audio_vae", optional=True, tooltip="Use the native H3 audio VAE to carry generated sound across a motion-guided join when no final soundtrack is selected."),
                     io.AnyType.Input("reference_mode", optional=True)],
             outputs=[io.Conditioning.Output("positive"), io.Latent.Output("latent"),
                      io.Int.Output("keep_frames"), io.Int.Output("crop_start")])

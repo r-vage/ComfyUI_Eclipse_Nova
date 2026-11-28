@@ -10,7 +10,12 @@ import torch.nn.functional as F
 from .image_helpers import flatten_images
 from .minimax_h3_clips import H3Clip, H3ClipPlan
 from .minimax_h3_native_plan import fit_soundtrack, source_spans
-from .minimax_h3_prompts import generation_prompt, timed_shot_prompt
+from .minimax_h3_prompts import (
+    apply_native_sound,
+    generation_prompt,
+    native_sound_direction,
+    timed_shot_prompt,
+)
 from .minimax_h3_segment_plan import (
     H3_FPS,
     PLAN_KIND,
@@ -78,14 +83,19 @@ class VideoTimeline:
             return tuple(shot for group in self.shot_groups for shot in group.shots)
         return self.scenes
 
-    def generation_prompts(self, descriptions=None):
+    def generation_prompts(self, descriptions=None, *, sound_description=""):
         shots = self.description_scenes
         directions = [s.direction for s in shots] if descriptions is None else descriptions
         if len(directions) != len(shots) or any(not isinstance(text, str) for text in directions):
             raise ValueError("Supply one description per timeline scene in display order.")
-        supplied_audio = model_path(self.plan) == MODELS[1]
+        family = model_path(self.plan)
+        supplied_audio = family == MODELS[1]
+        global_prompt = self.global_prompt
+        audio = {}
+        if family == MODELS[0]:
+            global_prompt, audio = native_sound_direction(global_prompt, sound_description)
         # A text-only writer has no local scene evidence when only global direction was supplied.
-        directions = ["" if self.global_prompt.strip() and s.image is None and not s.direction.strip() else text
+        directions = ["" if global_prompt.strip() and s.image is None and not s.direction.strip() else text
                       for s, text in zip(shots, directions, strict=True)]
         if self.shot_groups:
             metadata = self.plan.source_metadata if isinstance(self.plan, H3ClipPlan) else self.plan.get("source_metadata", {})
@@ -99,11 +109,12 @@ class VideoTimeline:
                              AnalyzedMotionDirection(text, getattr(shot.direction, "camera", ()))
                              for shot, text in zip(group.shots, texts, strict=True)]
                 prompts.append(timed_shot_prompt(
-                    texts, [s.start - group.render_start for s in group.shots], self.global_prompt,
+                    texts, [s.start - group.render_start for s in group.shots], global_prompt,
                     supplied_audio=supplied_audio, continuations=[s.start in continuous for s in group.shots]))
                 offset += len(group.shots)
-            return prompts
-        return [generation_prompt(text, self.global_prompt, supplied_audio=supplied_audio) for text in directions]
+        else:
+            prompts = [generation_prompt(text, global_prompt, supplied_audio=supplied_audio) for text in directions]
+        return [apply_native_sound(prompt, audio) for prompt in prompts] if audio else prompts
 
     def reviewed(self, prompts):
         if len(prompts) != len(self.scenes) or any(not isinstance(p, str) for p in prompts):

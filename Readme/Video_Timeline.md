@@ -1,6 +1,6 @@
 # Video Timeline
 
-The Unified Video Timeline workflow is distributed separately on Civitai. To follow this guide with Nova.2, open `Unified_Video_Timeline_Nova.2.json` in ComfyUI. [Workflow release page](https://civitai.red/models/3061803/lipsync-minimax-h3-wan-infinitetalk-h3-native-tfl2va)
+Open `Unified_Video_Timeline_Nova.3.json` in ComfyUI to follow this guide. The workflow has a separate Civitai page. [Workflow release page](https://civitai.red/models/3061803/lipsync-minimax-h3-wan-infinitetalk-h3-native-tfl2va)
 
 Choose the render path in **Video Timeline Planner** and the duration mode in **Video Timeline Duration**. The planner report gives the retained frame count, duration and number of render parts before sampling.
 
@@ -36,9 +36,9 @@ Choose **First frame** to start each scene with its assigned picture. For either
 | Seconds per clip | Keep up to the entered duration from the beginning of each trimmed reference clip. At 15 seconds, clips lasting 8 and 25 seconds contribute 8 and 15 seconds. Without video, use the entered duration for each planned clip. |
 | Total seconds | Keep the first entered number of seconds of the joined reference playlist. With the same clips and a 15-second limit, use 8 seconds of the first and 7 of the second. Without video, use the entered duration for the whole plan. |
 
-The workflow takes **seconds** from **Smart Folder → Video → Duration**. In either numeric mode, `-1` keeps all available reference footage. Load Video applies the range before cut detection, scene sampling and embedded-audio extraction. A cut at the endpoint belongs to the excluded footage. A scene crossing the endpoint is described using only its retained frames. Start a **New run** with **Live analysis** to generate descriptions for a changed range.
+Set the mode and **seconds** on **Video Timeline Duration**. In either numeric mode, `-1` keeps all available reference footage. Load Video applies the range before cut detection, scene sampling and embedded-audio extraction. A cut at the endpoint belongs to the excluded footage. A scene crossing the endpoint is described using only its retained frames. Start a **New run** with **Live analysis** to generate descriptions for a changed range.
 
-Under **Conditioning audio and final soundtrack**, select the duration track, vocal guide and soundtrack independently. With **Recording or video**, these switches determine which recording they use.
+Under **Conditioning audio and final Sound**, select the duration track, vocal guide and soundtrack independently. With **Recording or video**, these switches determine which recording they use.
 
 | Enabled in Optional sources + analysis | Recording used |
 | --- | --- |
@@ -58,9 +58,17 @@ H3 lip-sync uses the selected recording for its audio guide, and WAN InfiniteTal
 
 ## Scenes and prompts
 
-The workflow opens with manual scene directions. Enter the global prompt once and one scene direction per line in **Wildcard Processor**, starting with scene 1. Enter cut times in seconds on the reference video's clock when connected, or on the output clock otherwise. **Live analysis** in the source controls can supply measured cuts and scene descriptions.
+On a **New run**, the planner uses the first active source from the following list.
 
-Enable **Optional Smart LM** to describe each scene from its local direction and available image. **Apply global direction to every scene** adds the exact text from **Global direction for every scene** after scene analysis and optional description. For H3 lip-sync, singing and lip-sync directions appear in the visual description and `overall_soundscape` starts at `N/A` because the run uses the supplied audio. Native H3 can keep its generated soundscape.
+1. **Live analysis** reads the enabled reference video and supplies the measured cut times, opening direction and later scene directions.
+2. **Story prompts** sends each nonempty line from **Wildcard Processor · scene 1 onward** to **Write H3 story clips** as a separate brief. Select **MiniMax H3 Story**. **Story clips** set to `1` writes one H3 prompt for the whole brief, `0` lets the model choose, and a positive count writes that many prompts per brief. The story writer receives text. Images reach the planner separately.
+3. **Manual scenes** use the same wildcard editor with both switches off. Enter one direction per nonempty line, starting with scene 1. In **Fixed** mode edit **Result**. In **Populate** mode edit **Prompt**.
+
+For story or manual directions, enter cut times in seconds on the reference video's clock when connected, or on the output clock otherwise. For a three-beat Native H3 story, choose **First frame**, turn **Reference video** off and use at most one still. Enter one brief, set **Story clips** to `3`, leave cut times blank and choose **Seconds per clip**. At four seconds per clip the plan covers twelve seconds. Choose **Separate at cuts** and **Continue shot** to carry the action between the three scenes.
+
+After planning, **Optional Smart LM · describe each scene** can expand each selected direction using its assigned still when available. Leave it off to send the manual, story or analyzed directions directly to prompt assembly. **Apply global direction to every scene** then adds the exact text from **Global direction for every scene**. For H3 lip-sync, singing and lip-sync directions appear in the visual description and `overall_soundscape` starts at `N/A` because the run uses the supplied audio. Native H3 can keep its generated soundscape.
+
+On **Video Timeline Generation Prompts**, connect an optional **sound_description** for Native H3. Plain text describes the soundscape. To set ambience and score independently, enter `overall_soundscape:` and `non_diegetic_music:` on separate lines. Each filled field replaces the matching scene or writer field. A blank input keeps the scene audio, and an explicit `N/A` clears that section. The final prompt puts visual directions first, then soundscape, then music. Review and saved-run editing use that assembled text. To hear H3's generated audio, select **None** for the final soundtrack.
 
 **H3 shot mode** on **Video Timeline Planner** controls how Native H3 and H3 lip-sync render those directions.
 
@@ -75,11 +83,13 @@ For native H3 **First and last**, the end picture guides the last retained frame
 
 ## Transitions between scenes
 
-**Video Transition to Next** in the **Scene transitions** group controls the boundary after an authored scene. **After scene** `0` sets the default. To change only the transition from scene 2 to scene 3, duplicate the node, connect the first node to the copy's **previous** input, set **After scene** to `2`, and connect the copy to the planner. These controls also work with text-only Native H3.
+**Video Transition to Next** sits beside the planner in **Video timeline · Transition · Shared planning and audio** and controls the boundary after an authored scene. **After scene** `0` sets the default. To change only the transition from scene 2 to scene 3, duplicate the node, connect the first node to the copy's **previous** input, set **After scene** to `2`, and connect the copy to the planner. These controls also work with text-only Native H3.
 
 - **Shot** defaults to **Cut**. **Continue shot** gives grouped H3 prompts a timed change of action in the same shot. Across separate renders it uses up to 22 retained motion frames when guidance permits. **Active reference** keeps the incoming picture alongside the motion guide. **First and last** can carry motion from an A→B clip into a B→C clip while keeping B on the incoming first frame and C as its endpoint. A switch to a different **First frame** starts from the newly assigned picture.
 - **Previous prompt influence (%)** defaults to `0`. For example, `25` uses 25% of the previous reviewed prompt and 75% of the incoming reviewed prompt for the first incoming render. Later parts use their own prompt at full strength. At `100`, the previous direction supplies all of the text conditioning. Each blend reads the actual edited text from the prior part. A weighted scene gets its own render even in **Group timed shots**.
 - **Picture transition** and **Picture transition seconds** select a cut, fade, dissolve, wipe or another listed effect. The effect is centered on the cut and shortened to fit the adjacent scenes. When the assigned image changes, **Blend to next** on the outgoing **Load Image Timeline** slot supplies the picture effect. **Inherit** uses the default, and a numbered scene override takes priority over the image slot.
+
+For **Native H3** with **Final soundtrack → None**, connect the H3 **audio_vae** and the preceding video to **Video Timeline Native Conditioning**. Whenever the node carries motion into a new render, it also uses up to the last 0.75 seconds of retained generated sound to guide the next part. This includes render splits inside a long shot and compatible **Continue shot** transitions. Short histories use the available sound. A scene that starts a separate render with **Cut** starts a fresh audio take. Resuming a saved run reads the sound from its retained parts. For a score that must land on specific beats throughout the video, choose a full-length recording as the final soundtrack.
 
 H3 lip-sync follows the cuts and playlist joins of an edited reference video. Across those boundaries it uses the full incoming prompt and its normal visual guides. WAN uses its existing motion and prompt handling. Both paths accept picture effects, with the vocal guide, soundtrack and output duration on their original clocks.
 
@@ -94,7 +104,7 @@ Use **Lyric transcript and corrections** to transcribe the recording, isolate vo
 
 ## Saved runs
 
-Enable **Disk timeline** and **Keep files** to reopen a run after restarting ComfyUI. **Parts per queue** limits how many new parts are rendered per submission. **Stop after current part** saves the completed part.
+Select **Disk** and **Keep in output** to reopen a run after restarting ComfyUI. **Parts per queue** limits how many new parts are rendered per submission. **Stop after current part** saves the completed part.
 
 Click **Refresh runs** in **Load Video Run**, choose the run or a backup, then click **Preview run report**. The report shows the saved video task, loader preset and model filename before you queue anything. New persistent runs record the selection when queued. Older runs use their archived workflow and prompt when available. Missing details appear as **Not recorded**. Choose the preset on **Shared video model loader** before resuming or regenerating a part. Select **Resume saved run** to continue from the next part, or set **Restart part** to regenerate from a specific 1-based part number.
 

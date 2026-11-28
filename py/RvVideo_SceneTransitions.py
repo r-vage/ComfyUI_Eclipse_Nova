@@ -22,7 +22,7 @@ class RvVideo_TransitionToNext(io.ComfyNode):
                 io.Int.Input("after_scene", display_name="After scene", default=0, min=0, max=1000000,
                              tooltip="0 sets the default. 1 selects the transition from scene 1 to scene 2."),
                 io.Combo.Input("shot", display_name="Shot", options=list(SHOT_CHANGES), default="Cut",
-                               tooltip="Continue shot keeps camera motion across compatible H3 parts. Source-video edits in lip-sync retain their cuts."),
+                               tooltip="Continue shot carries motion across compatible H3 parts. Native H3 can also continue its generated sound with the audio VAE connected. Source-video edits in lip-sync retain their cuts."),
                 io.Int.Input("previous_prompt", display_name="Previous prompt influence (%)", default=0, min=0, max=100,
                              tooltip="20 mixes 20% of the previous reviewed prompt with 80% of the new one in its first render."),
                 io.Combo.Input("picture", display_name="Picture transition", options=["cut", *BLEND_MODES], default="cut"),

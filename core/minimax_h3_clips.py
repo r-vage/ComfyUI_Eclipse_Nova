@@ -7,6 +7,7 @@ from itertools import pairwise
 import torch
 
 from .image_helpers import flatten_images
+from .minimax_h3_continuation import guide_continuation
 from .minimax_h3_prompt_blend import transition_clip
 from .minimax_h3_segment_plan import (
     aligned_h3_length,
@@ -222,31 +223,6 @@ def reference_pair(images, mode, part):
     return frames[0], frames[-1] if len(frames) > 1 else None
 
 
-def _retained_tail(previous, count):
-    from .video_clip_append import MemoryClipVideo
-
-    chunks = []
-    if isinstance(previous, MemoryClipVideo):
-        for images, _ in reversed(previous.chunks):
-            take = min(count, len(images))
-            chunks.append(images[-take:])
-            count -= take
-            if not count:
-                break
-    else:
-        for video in reversed(previous.videos):
-            length = video.get_frame_count()
-            take = min(count, length)
-            window = video.as_trimmed((length - take) / FPS, take / FPS, strict_duration=False)
-            chunks.append(window.get_components().images[-take:])
-            count -= take
-            if not count:
-                break
-    if count:
-        raise ValueError("The preceding native clips have insufficient motion history.")
-    return chunks[0] if len(chunks) == 1 else torch.cat(chunks[::-1])
-
-
 def clip_conditioning(plan, index, clip, vae, width, height, seed,
                       reference_mode="first_and_last", images=None, audio_vae=None, previous=None):
     # Keep the installed native H3 tokenization, joint latent and guide encoding.
@@ -314,13 +290,11 @@ def clip_conditioning(plan, index, clip, vae, width, height, seed,
             {**guide, "resolved_frame_index": indices.get(guide["resolved_frame_index"], guide["resolved_frame_index"])}
             for guide in metadata.get("minimax_keyframes", [])
         ]}] for embedding, metadata in positive]
-    if item.motion_frames or (continuation and guidance != "Active reference"):
+    if item.motion_frames or (item.crop_start and continuation and guidance != "Active reference"):
         if previous is None or previous.get_frame_count() != item.start:
             raise ValueError("Native H3 continuation needs the preceding rendered part.")
-        tail = _retained_tail(previous, item.crop_start)
-        if len(tail) != item.crop_start:
-            raise ValueError("The preceding native clip has insufficient motion history.")
-        positive = MiniMaxH3AddGuide.execute(positive, latent, 0, vae=vae, image=tail).result[0]
+        positive = guide_continuation(positive, latent, previous, item.crop_start, vae,
+                                      audio_vae if plan.audio is None else None)
     if plan.audio is not None and not plan.soundtrack_only:
         if audio_vae is None:
             raise ValueError("An audio VAE is required to guide H3 with the selected soundtrack.")
