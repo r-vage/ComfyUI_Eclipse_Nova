@@ -141,7 +141,7 @@ class RvVideo_TimelineGenerationPrompts(io.ComfyNode):
                                 tooltip="Native H3 only. Enter ambient sound as plain text, or use overall_soundscape: and non_diegetic_music: on separate lines. Each filled section overrides the corresponding scene audio after the visuals."),
             ],
             outputs=[io.String.Output("prompts", is_output_list=True)],
-            description="Apply global direction after scene description. Grouped H3 combines timed shots into one editable prompt. H3 lip-sync puts the global direction first, condenses long generated motion descriptions and cues vocal articulation in each grouped shot. Its soundscape is N/A.")
+            description="Place the global direction first in the final visual text after scene writing. Native H3 uses plain prose for a single shot and keeps cues for timed cuts. Soundscape and music follow the visuals. Grouped H3 lip-sync condenses long generated motion descriptions and cues vocal articulation in each performance shot. Its soundscape is N/A.")
 
     @classmethod
     def execute(cls, timeline, descriptions=None, sound_description=None):

@@ -8,10 +8,10 @@ from .minimax_h3_segment_plan import (
 )
 from .scene_motion_text import AnalyzedMotionDirection, compact_shot_observation
 
-_VISUAL_LABEL = re.compile(r"^\s*integrated_multimodal_description[ \t]*:", re.IGNORECASE)
 _AUDIO_LABEL = re.compile(r"^[ \t]*(overall_soundscape|non_diegetic_music)[ \t]*:[ \t]*", re.MULTILINE | re.IGNORECASE)
 _AUDIO_ORDER = ("overall_soundscape", "non_diegetic_music")
 _SHOT_VISUAL = re.compile(r"^[ \t]*(?:integrated_multimodal_description|detailed_description)[ \t]*:", re.MULTILINE | re.IGNORECASE)
+_FIRST_SHOT = re.compile(r"^\[shot\s*1\]\s*", re.IGNORECASE)
 _SHOT_CUE = re.compile(r"\[shot\s*\d+\](?:\s*At\s+\d+:\d{2}(?:\.\d+)?\s*,?\s*(?:the shot cuts\.\s*)?)?\s*", re.IGNORECASE)
 _VOCAL_CUE = "Lip-sync each audible syllable. Rest the lips during vocal pauses."
 
@@ -46,33 +46,58 @@ def native_sound_direction(global_prompt, sound_description):
 def apply_native_sound(prompt, overrides):
     visual, existing = _split_audio_sections(prompt)
     visual = visual.rstrip()
-    if visual and not _SHOT_VISUAL.search(visual):
-        visual = f"integrated_multimodal_description: {visual}"
     audio = dict(existing) | overrides
     sections = [visual] if visual else []
     sections.extend(f"{key}: {audio[key] or 'N/A'}" for key in _AUDIO_ORDER if key in audio)
     return "\n\n".join(sections)
 
 
-def generation_prompt(scene, global_prompt, *, supplied_audio):
+def _direction_pattern(direction):
+    if not direction:
+        return None
+    # Move a standalone instruction, keeping matching words inside the scene description.
+    end = r"(?!\w)" if direction.endswith((".", "!", "?")) else r"(?=[ \t]*(?:\n|$))"
+    return re.compile(r"(?:^|(?<=[.!?:\]]))[ \t]*" + re.escape(direction) + end, re.MULTILINE)
+
+
+def _visual_prompt(visual, direction, *, native, supplied_audio):
+    """Put the authored direction at the opening. Native H3 can read a single shot as prose."""
+    label = _SHOT_VISUAL.search(visual)
+    action = (visual[label.end():] if label else visual).strip()
+    first = _FIRST_SHOT.match(action)
+    if first:
+        action = action[first.end():]
+    if native and not _SHOT_CUE.search(action):
+        preamble = visual[:label.start()].strip() if label else ""
+        local = "\n\n".join(part for part in (preamble, action) if part)
+        separator = " " if direction.endswith((".", "!", "?")) else "\n\n"
+        return separator.join(part for part in (direction, local) if part)
+    if not label and not first and not supplied_audio:
+        return "\n\n".join(part for part in (direction, visual) if part.strip())
+
+    header = visual[:label.end()] if label else ""
+    shot = first[0].rstrip() if first else ""
+    if supplied_audio and not label:
+        header = "integrated_multimodal_description:"
+        shot = shot or "[Shot 1]"
+    return " ".join(part for part in (header, shot, _append_instruction(direction, action)) if part)
+
+
+def generation_prompt(scene, global_prompt, *, supplied_audio, native=False):
     """Assemble the editable prompt after scene observation and optional rewriting."""
     direction = global_prompt.strip()
     visual, audio_fields = _split_audio_sections(scene)
-    visual = visual.rstrip()
-    visual_end = len(visual)
-    structured = _VISUAL_LABEL.match(visual)
-    if not structured and not supplied_audio:
-        return "\n\n".join(part for part in (direction, scene) if part.strip())
-
-    if supplied_audio and not structured:
-        action = visual.strip()
-        if not action.startswith("[Shot 1]"):
-            action = f"[Shot 1] {action}".rstrip()
-        visual = f"integrated_multimodal_description: {action}"
-    if direction and not re.search(r"(?<!\w)" + re.escape(direction) + r"(?!\w)", visual):
-        visual = f"{visual} {direction}"
+    visual_end = len(visual.rstrip())
+    visual = visual[:visual_end]
+    repeated = _direction_pattern(direction)
+    if repeated:
+        visual = repeated.sub("", visual)
+    visual = _visual_prompt(visual, direction, native=native, supplied_audio=supplied_audio)
     if not supplied_audio:
-        return visual + scene[visual_end:]
+        suffix = scene[visual_end:]
+        if audio_fields and not visual_end and visual:
+            suffix = "\n\n" + suffix.lstrip()
+        return visual + suffix
 
     music = next((value or "N/A" for key, value in audio_fields if key == "non_diegetic_music"), "N/A")
     return f"{visual}\n\noverall_soundscape: N/A\n\nnon_diegetic_music: {music}"
@@ -81,9 +106,9 @@ def generation_prompt(scene, global_prompt, *, supplied_audio):
 def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_audio, continuations=(), compact_shots=()):
     """Compile scene descriptions on the local 24 FPS render clock."""
     if len(descriptions) == 1 and not supplied_audio:
-        return generation_prompt(descriptions[0], global_prompt, supplied_audio=supplied_audio)
+        return generation_prompt(descriptions[0], global_prompt, supplied_audio=False, native=True)
     direction = global_prompt.strip()
-    repeated_direction = re.compile(r"(?<!\w)" + re.escape(direction) + r"(?!\w)") if direction else None
+    repeated_direction = _direction_pattern(direction)
     shots = []
     audio = {}
     header = "integrated_multimodal_description:"
@@ -104,7 +129,7 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
         generated = isinstance(text, AnalyzedMotionDirection) or bool(compact_shots and compact_shots[index])
         if len(descriptions) == 1 and not generated:
             # A manual prompt can already contain its own shot sequence and timestamps.
-            visual = re.sub(r"^\s*\[shot\s*1\]\s*", "", visual, count=1, flags=re.IGNORECASE).strip()
+            visual = _FIRST_SHOT.sub("", visual.lstrip(), count=1).strip()
         else:
             visual = _SHOT_CUE.sub("", visual).strip()
         if supplied_audio:
@@ -114,11 +139,7 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
             if visual.rstrip(".").casefold() != "black screen" and (index or _VOCAL_CUE not in direction):
                 visual = _append_instruction(visual, _VOCAL_CUE)
         if index == 0:
-            if supplied_audio:
-                shots.append(f"[Shot 1] {_append_instruction(direction, visual)}".rstrip())
-            else:
-                shared = f"Use this direction throughout all shots. {direction}" if direction else ""
-                shots.append(" ".join(x for x in ("[Shot 1]", visual, shared) if x))
+            shots.append(f"[Shot 1] {visual}".rstrip())
         else:
             milliseconds = round(frame * 1000 / H3_FPS)
             minute, rest = divmod(milliseconds, 60000)
@@ -134,8 +155,8 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
             entries = audio.setdefault(name, [])
             if value and value.upper() != "N/A" and value not in entries:
                 entries.append(value)
-    sections = [preamble] if preamble else []
-    sections.append(header + " " + "\n".join(shots))
+    visual = "\n\n".join(part for part in (preamble, header + " " + "\n".join(shots)) if part)
+    sections = [_visual_prompt(visual, direction, native=not supplied_audio, supplied_audio=supplied_audio)]
     if supplied_audio:
         audio["overall_soundscape"] = []
     for label in _AUDIO_ORDER:

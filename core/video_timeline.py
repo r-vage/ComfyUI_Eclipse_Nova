@@ -113,7 +113,8 @@ class VideoTimeline:
                     supplied_audio=supplied_audio, continuations=[s.start in continuous for s in group.shots]))
                 offset += len(group.shots)
         else:
-            prompts = [generation_prompt(text, global_prompt, supplied_audio=supplied_audio) for text in directions]
+            prompts = [generation_prompt(text, global_prompt, supplied_audio=supplied_audio, native=family == MODELS[0])
+                       for text in directions]
         return [apply_native_sound(prompt, audio) for prompt in prompts] if audio else prompts
 
     def reviewed(self, prompts):
@@ -593,4 +594,5 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     if model == MODELS[1] and sound is not None:
         plan["sample_count"] = sound["waveform"].shape[-1]
     timeline = VideoTimeline(plan, scenes, selected, sound, guide, report, global_prompt, shot_groups)
-    return timeline.reviewed(timeline.generation_prompts() if shot_groups else [scene.prompt for scene in scenes])
+    initial = timeline.generation_prompts() if shot_groups or model == MODELS[0] else [scene.prompt for scene in scenes]
+    return timeline.reviewed(initial)

@@ -2,6 +2,19 @@
 
 ## 2026-11-28
 
+### Version: 1.0.54
+
+- **Fix**
+  - Video Timeline Generation Prompts places the global direction before the scene action in both manual and generated prompts.
+  - Native H3 uses plain prose for a single shot in both the planner and the final prompt. Multi-shot prompts retain their shot numbers and cut times. Soundscape and music follow the visuals.
+- **Changed files**
+  - core/minimax_h3_prompts.py
+  - core/video_timeline.py
+  - py/RvVideo_Timeline.py
+  - pyproject.toml
+
+## 2026-11-28
+
 ### Version: 1.0.53
 
 - **Feat**
