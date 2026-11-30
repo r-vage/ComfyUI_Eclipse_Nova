@@ -201,11 +201,7 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
         if "noise_mask" in resolved_latent:
             noise_mask = resolved_latent["noise_mask"]
 
-        # Conditional latent preview callback
-        if preview_mode == "None":
-            callback = None
-        else:
-            callback = prepare_callback(model, steps)
+        callback = prepare_callback(model, steps, preview_enabled=preview_mode != "None")
         try:
             disable_pbar = not comfy.utils.PROGRESS_BAR_ENABLED
             batch_size = latent_samples.shape[0]
@@ -266,8 +262,7 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
                     seed=seed,
                 )
         finally:
-            if callback is not None:
-                callback.release()
+            callback.release()
 
     latent_output = resolved_latent.copy()
     latent_output.pop("downscale_ratio_spacial", None)

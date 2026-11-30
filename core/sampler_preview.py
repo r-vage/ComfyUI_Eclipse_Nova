@@ -91,14 +91,14 @@ def decode_preview(model, x0, previewer):
 
 
 class PreviewCallback:
-    def __init__(self, model, steps):
+    def __init__(self, model, steps, *, preview_enabled=True):
         from comfy.utils import ProgressBar
 
         self.model = model
         self.progress = ProgressBar(steps)
         self.previewer = None
         self.initialized = False
-        self.disabled = False
+        self.disabled = not preview_enabled
 
     def release(self):
         previewer, self.previewer = self.previewer, None
@@ -154,5 +154,5 @@ class PreviewCallback:
         self.progress.update_absolute(step + 1, total_steps, preview_bytes)
 
 
-def prepare_callback(model, steps):
-    return PreviewCallback(model, steps)
+def prepare_callback(model, steps, *, preview_enabled=True):
+    return PreviewCallback(model, steps, preview_enabled=preview_enabled)

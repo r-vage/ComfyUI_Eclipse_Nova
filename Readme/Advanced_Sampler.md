@@ -132,6 +132,10 @@ the batch, and use **Close preview** to return to the grid. This works in classi
 canvas and Nodes 2.0. Live previews follow ComfyUI's selected method:
 Auto/Latent2RGB preserves the available latent detail, while TAESD provides a
 more detailed approximation when a matching preview decoder is installed.
+Turning **Preview** off keeps ComfyUI step progress active and skips image decoding for live previews.
+In a loop, the sampler panel clears the previous part as soon as the next sampling execution starts.
+For H3, a missing `taeh3` preview decoder falls back to Latent2RGB. A continuation can show the
+preceding subject throughout sampling because its first latent frame contains the motion guide.
 Only the first image/frame is previewed, displayed at up to 512 pixels on its
 longest side or a lower configured size. At the usual 512-pixel size, standard
 SD/SDXL/SD3/Flux TAESD decoders use overlapping tiles within the previous reduced

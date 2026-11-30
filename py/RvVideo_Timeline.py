@@ -81,7 +81,7 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
                     io.String.Input("analysis_opening", optional=True, force_input=True,
                                     tooltip="Separate first direction from Scene Analysis to H3. A Wildcard Processor list already begins at scene 1."),
                     io.Combo.Input("image_assignment", optional=True, options=list(IMAGE_ASSIGNMENTS), default=IMAGE_ASSIGNMENTS[0],
-                                   tooltip="Keep one image per source clip, advance once per cut and hold the last, cycle, or distribute images over time using the nearest existing cuts. H3 First and last pairs consecutive scene images."),
+                                   tooltip="Per source clip keeps one image across its video cuts or with all story prompts written for that still. Leave cut times empty for automatic story timing. The other options advance, cycle or distribute images over time at scene cuts. H3 First and last pairs consecutive scene images."),
                     io.Combo.Input("shot_mode", display_name="H3 shot mode", optional=True, options=list(SHOT_MODES), default=SHOT_MODES[0],
                                    tooltip="Separate at cuts starts a render at each cut. Group timed shots combines shots up to the max group duration and available render capacity. Image changes and playlist joins start a new group. H3 interprets internal cut times. WAN uses its own transitions."),
                     io.Custom(TRANSITIONS_TYPE).Input("transitions", optional=True, tooltip="Optional outgoing shot, prompt and picture settings from Video Transition to Next."),
@@ -136,7 +136,7 @@ class RvVideo_TimelineGenerationPrompts(io.ComfyNode):
             inputs=[
                 io.Custom(TIMELINE_TYPE).Input("timeline"),
                 io.String.Input("descriptions", optional=True, force_input=True,
-                                tooltip="Optional scene descriptions from the prompt writer. Without this input the timeline uses its original scene directions."),
+                                tooltip="One text per planned shot, in display order. Set Story clips to 1 on a SmartLLM writer after the planner. Leave disconnected to use the original scene directions."),
                 io.String.Input("sound_description", optional=True, force_input=True,
                                 tooltip="Native H3 only. Enter ambient sound as plain text, or use overall_soundscape: and non_diegetic_music: on separate lines. Each filled section overrides the corresponding scene audio after the visuals."),
             ],

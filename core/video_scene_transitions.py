@@ -5,40 +5,73 @@ from .image_blending import validate_blend
 from .minimax_h3_segment_plan import history_length
 
 TRANSITIONS_TYPE = "ECLIPSE_VIDEO_TRANSITIONS"
-SHOT_CHANGES = ("Cut", "Continue shot")
+SHOT_CHANGES = ("Cut", "Continue shot", "Continue within source")
+PICTURE_PLACEMENTS = ("Every scene boundary", "Source changes only")
 
 
-def transition_settings(after_scene, shot, previous_prompt, picture, seconds, previous=None, image_timeline=None):
+def transition_settings(after_scene, shot, previous_prompt, picture, seconds, previous=None, image_timeline=None,
+                        reset_prompt_on_source_change=False, picture_placement=PICTURE_PLACEMENTS[0]):
     if type(after_scene) is not int or after_scene < 0 or shot not in SHOT_CHANGES:
         raise ValueError("Select a shot change and a nonnegative outgoing scene number.")
     if type(previous_prompt) is not int or not 0 <= previous_prompt <= 100:
         raise ValueError("Previous prompt influence must be an integer from 0 to 100.")
+    if picture_placement not in PICTURE_PLACEMENTS:
+        raise ValueError("Select when to apply picture transitions.")
     validate_blend(picture, seconds)
     settings = previous or {}
     rules = {**settings.get("rules", {}), after_scene: (shot, previous_prompt, picture, seconds)}
     slots = settings.get("slots", ())
     if image_timeline is not None:
         slots = tuple((row["blend_mode"], row["blend_duration"]) for row in image_timeline.get("image_timeline_slots", ()))
-    return {"rules": rules, "slots": slots}
+    result = {"rules": rules, "slots": slots}
+    for key, enabled in (("prompt_resets", reset_prompt_on_source_change),
+                         ("source_only_pictures", picture_placement == "Source changes only")):
+        choices = {**settings.get(key, {}), after_scene: enabled}
+        if any(choices.values()):
+            result[key] = choices
+    return result
 
 
-def resolve_transitions(scenes, settings, *, h3, protect_source_edits):
+def resolve_transitions(scenes, settings, *, h3, protect_source_edits, has_reference_video=False):
     if not settings:
         return {}
     rules, slots = settings["rules"], settings["slots"]
-    default = rules.get(0, ("Cut", 0, "cut", 0))
+    prompt_resets = settings.get("prompt_resets", {})
+    source_only_pictures = settings.get("source_only_pictures", {})
     result = {}
     for number, (left, right) in enumerate(pairwise(scenes), 1):
-        shot, percent, picture, seconds = rules.get(number, default)
-        if number not in rules and left.image is not None and left.image != right.image and left.image < len(slots):
+        rule = number if number in rules else 0
+        shot, percent, picture, seconds = rules.get(rule, ("Cut", 0, "cut", 0))
+        image_changed = left.image != right.image
+        change = None
+        if image_changed:
+            change = "assigned image changed"
+        elif has_reference_video and left.source != right.source:
+            change = "source clip changed"
+        if rule == 0 and image_changed and left.image is not None and left.image < len(slots):
             slot_mode, slot_seconds = slots[left.image]
             if slot_mode != "inherit":
                 picture, seconds = slot_mode, slot_seconds
+        if source_only_pictures.get(rule) and not change:
+            picture, seconds = "cut", 0
+        reset_reason = None
+        restart = False
         if not h3 or protect_source_edits:
             shot, percent = "Cut", 0
-        if shot == "Continue shot" or percent or (picture != "cut" and seconds > 0):
-            result[right.start] = {"frame": right.start, "after_scene": number, "continue": shot == "Continue shot",
-                                   "previous_prompt": percent, "picture": picture, "seconds": seconds}
+        else:
+            if shot == "Continue within source":
+                restart = change is not None
+                shot = "Cut" if restart else "Continue shot"
+            if percent and prompt_resets.get(rule) and change:
+                percent, reset_reason = 0, change
+        if shot == "Continue shot" or percent or reset_reason or restart or (picture != "cut" and seconds > 0):
+            row = {"frame": right.start, "after_scene": number, "continue": shot == "Continue shot",
+                   "previous_prompt": percent, "picture": picture, "seconds": seconds}
+            if reset_reason:
+                row["prompt_reset"] = reset_reason
+            if restart:
+                row["motion_reset"] = change
+            result[right.start] = row
     return result
 
 
@@ -79,8 +112,12 @@ def transition_report(metadata):
                 else:
                     shot += " (starts from the assigned image)"
             items.append(shot)
+        elif reason := row.get("motion_reset"):
+            items.append(f"new shot ({reason})")
         if percent := row["previous_prompt"]:
             items.append(f"{percent}% previous / {100 - percent}% new prompt")
+        elif reason := row.get("prompt_reset"):
+            items.append(f"100% new prompt ({reason})")
         if row["picture"] != "cut" and row["seconds"]:
             items.append(f"{row['picture']} {row['seconds']:g}s")
         if items:

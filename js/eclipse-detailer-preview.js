@@ -4,6 +4,14 @@ import { createDOMPreview, setDOMPreviewController } from './eclipse-dom-preview
 
 const previews = new WeakMap(), activePreviews = new Set();
 
+function displayNode(id) {
+    let graph = app.rootGraph ?? app.graph, node;
+    for (const part of String(id).split(':')) {
+        node = graph?.getNodeById(part); graph = node?.subgraph;
+    }
+    return node;
+}
+
 function suppressNativePreview(node) {
     revokeNodePreview(node);
     clearNodeOutputImages(node);
@@ -42,13 +50,13 @@ export class DetailerPreview {
     }
     get visible() {
         return !this.controller.invalid && this.enabled
-            && !!(this.liveUrl || this.final.state.images.length);
+            && !!(this.liveUrl || (this.jobId == null && this.final.state.images.length));
     }
     sync() {
         if (this.disposed) return;
         this.element.style.display = this.visible ? 'block' : 'none';
         this.final.state.hidden = !this.visible;
-        this.final.container.style.display = this.liveUrl ? 'none' : 'flex';
+        this.final.container.style.display = this.jobId == null ? 'flex' : 'none';
         this.live.style.display = this.liveUrl ? 'block' : 'none';
         this.controller.measure();
     }
@@ -59,13 +67,18 @@ export class DetailerPreview {
         image.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none;';
         return image;
     }
-    showLive(blob, jobId) {
-        if (this.disposed) return;
-        if (this.jobId !== jobId) { this.releaseLive(); this.sync(); }
-        this.jobId = jobId;
+    begin(jobId, nodeId) {
+        if (this.disposed || (this.jobId === jobId && this.nodeId === nodeId)) return;
+        this.releaseLive();
+        this.jobId = jobId; this.nodeId = nodeId;
         activePreviews.add(this);
+        this.sync();
+    }
+    showLive(blob, jobId, nodeId) {
+        if (this.disposed) return;
+        this.begin(jobId, nodeId);
         // Decode one frame at a time, retaining only the newest waiting blob.
-        // Keep the completed image / last valid frame on screen in the meantime.
+        // Only a frame from this execution can remain visible during decode.
         this.nextBlob = blob;
         this.decodeNext();
     }
@@ -98,7 +111,7 @@ export class DetailerPreview {
         if (pending) { pending.image.removeAttribute('src'); URL.revokeObjectURL(pending.url); }
         this.live.removeAttribute('src');
         if (this.liveUrl) URL.revokeObjectURL(this.liveUrl);
-        this.liveUrl = null; this.jobId = null;
+        this.liveUrl = null; this.jobId = null; this.nodeId = null;
         activePreviews.delete(this);
     }
     complete(output) {
@@ -132,34 +145,35 @@ export class DetailerPreview {
 }
 
 export function installDetailerPreviews(controllers) {
-    const live = ({ detail }) => {
-        let graph = app.rootGraph ?? app.graph, node;
-        // Execution IDs describe the full nested path; local IDs can collide.
-        for (const id of String(detail.displayNodeId).split(':')) {
-            node = graph?.getNodeById(id); graph = node?.subgraph;
+    const progress = ({ detail }) => {
+        // Loop iterations share a display node and job but have distinct execution IDs.
+        for (const state of Object.values(detail.nodes)) {
+            if (state.state === 'running') previews.get(displayNode(state.display_node_id))?.begin(detail.prompt_id, state.node_id);
         }
+    };
+    const live = ({ detail }) => {
+        const node = displayNode(detail.displayNodeId);
         const preview = previews.get(node);
         if (!preview) return;
-        preview.showLive(detail.blob, detail.jobId);
+        preview.showLive(detail.blob, detail.jobId, detail.nodeId);
         // Retire the native node preview after all listeners have handled this
         // event, without releasing the sidebar's shared reference.
         queueMicrotask(() => { if (!preview.disposed) suppressNativePreview(node); });
     };
     const finished = ({ detail }) => { for (const preview of activePreviews) preview.finish(detail.prompt_id); };
+    api.addEventListener('progress_state', progress);
     api.addEventListener('b_preview_with_metadata', live);
     const endings = ['execution_success', 'execution_error', 'execution_interrupted'];
     for (const event of endings) api.addEventListener(event, finished);
     const review = ({ detail }) => {
-        let graph = app.rootGraph ?? app.graph, node;
+        const graph = app.rootGraph ?? app.graph;
         if (detail.workflow_id && graph?.id && detail.workflow_id !== graph.id) return;
-        for (const id of String(detail.node_id).split(':')) {
-            node = graph?.getNodeById(id); graph = node?.subgraph;
-        }
         // Advanced Detailer reviews also run when no sampling preview exists.
-        controllers.get(node)?.review?.update(detail.output);
+        controllers.get(displayNode(detail.node_id))?.review?.update(detail.output);
     };
     api.addEventListener('eclipse-nova-detailer-review', review);
     return () => {
+        api.removeEventListener('progress_state', progress);
         api.removeEventListener('b_preview_with_metadata', live);
         api.removeEventListener('eclipse-nova-detailer-review', review);
         for (const event of endings) api.removeEventListener(event, finished);

@@ -29,11 +29,11 @@ def sample_stages(*, parameters, model, samples, seed, steps, cfg, sampler_name,
                        ('steps', 'cfg', 'sampler_name', 'scheduler', 'start', 'end', 'add_noise', 'leftover')})
     # Reuse progress/OOM state, but release preview resources after each stage.
     # The next decoder is loaded lazily on its first actual sampling callback.
-    callback = prepare_callback(model, steps) if preview_mode != 'None' else None
+    callback = prepare_callback(model, steps, preview_enabled=preview_mode != 'None')
     for index, stage in enumerate(stages):
         if index and use_second:
             model = prepare_extras(parameters, model_2)
-        if index and callback is not None:
+        if index:
             callback.start_stage(model, stage['steps'])
         if index and parameters['latent_upscale']:
             # Krea2/Qwen Image use a single-frame Wan latent even for still images.
@@ -86,8 +86,7 @@ def sample_stages(*, parameters, model, samples, seed, steps, cfg, sampler_name,
                                                          callback=callback, disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED,
                                                          seed=stage_seed)
             finally:
-                if callback is not None:
-                    callback.release()
+                callback.release()
                 del noise
             continue
         try:
@@ -102,8 +101,7 @@ def sample_stages(*, parameters, model, samples, seed, steps, cfg, sampler_name,
                 disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=stage_seed,
             )
         finally:
-            if callback is not None:
-                callback.release()
+            callback.release()
             del noise
     return samples
 

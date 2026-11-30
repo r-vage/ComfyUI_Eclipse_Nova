@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-11-30
+
+### Version: 1.0.56
+
+- **Feat**
+  - Video Transition to Next can reset H3 previous-prompt influence when the assigned picture changes or a new reference video clip begins. The first shot uses its own prompt at full strength. The planner and saved-run reports identify the reset.
+  - Video Transition to Next can place picture effects only at assigned-image or reference-clip changes. H3's Continue within source option carries motion between shots of the same source and starts fresh at those joins.
+- **Fix**
+  - Eclipse KSampler Advanced and KSampler (Kargim) report sampling steps with Preview off. Their panels clear the previous part's image when the next sampling execution starts.
+  - Video Timeline Planner keeps each still with its consecutive story prompts under Per source clip, including automatic counts that vary by image. With empty cut times, Seconds per clip applies to each prompt and Total seconds divides the chosen duration across the prompts.
+  - Video Timeline Generation Prompts reports the expected and received description counts and explains how to request one SmartLLM result per planned shot.
+- **Changed files**
+  - core/advanced_sampler.py
+  - core/sampler_execution.py
+  - core/sampler_preview.py
+  - core/video_scene_transitions.py
+  - core/video_timeline.py
+  - js/eclipse-detailer-preview.js
+  - py/RvVideo_SceneTransitions.py
+  - py/RvVideo_Timeline.py
+  - Readme/Advanced_Sampler.md
+  - pyproject.toml
+
 ## 2026-11-28
 
 ### Version: 1.0.55

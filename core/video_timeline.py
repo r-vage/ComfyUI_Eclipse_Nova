@@ -3,7 +3,7 @@ import math
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from itertools import pairwise
+from itertools import accumulate, groupby, pairwise
 
 import torch.nn.functional as F
 
@@ -86,8 +86,12 @@ class VideoTimeline:
     def generation_prompts(self, descriptions=None, *, sound_description=""):
         shots = self.description_scenes
         directions = [s.direction for s in shots] if descriptions is None else descriptions
-        if len(directions) != len(shots) or any(not isinstance(text, str) for text in directions):
-            raise ValueError("Supply one description per timeline scene in display order.")
+        if len(directions) != len(shots):
+            raise ValueError("Supply one description per planned shot in display order "
+                             f"({len(shots)} expected, {len(directions)} received). "
+                             "For a SmartLLM writer after the planner, set Story clips to 1.")
+        if any(not isinstance(text, str) for text in directions):
+            raise ValueError("Each planned shot description must be text.")
         family = model_path(self.plan)
         supplied_audio = family == MODELS[1]
         global_prompt = self.global_prompt
@@ -177,9 +181,27 @@ def _reference_prefix(spans, mode, seconds, cuts, prompts):
     return joined, kept_cuts, directions
 
 
+def _still_prompt_counts(prompts, image_count):
+    """Count consecutive story prompts from each still, including plain manual lists."""
+    sources = (getattr(text, "story_image_source", None) for text in prompts)
+    groups = [(source, sum(1 for _ in clips)) for source, clips in groupby(sources)]
+    if any(source is not None for source, _ in groups):
+        # The writer identifies each still by its zero-based input index and batch size.
+        if [source for source, _ in groups] != [(i, image_count) for i in range(image_count)]:
+            raise ValueError("The story prompt groups do not match the planner images. Connect the same pictures "
+                             "in the writer's order, or enter cut times to assign the prompts manually.")
+        return tuple(size for _, size in groups)
+    count, remainder = divmod(len(prompts), image_count)
+    if remainder:
+        raise ValueError(f"Cannot split {len(prompts)} scene prompts evenly across {image_count} images "
+                         "with Per source clip. Enter cut times or select Equal time at scene cuts.")
+    return (count,) * image_count
+
+
 def _clock(mode, seconds, video, timing_audio, image_count, prompts, cut_times, global_prompt, fps, image_assignment):
     source = None
     original_spans = ()
+    still_counts = ()
     cuts = [Fraction(item.strip()) for item in cut_times.split(",")] if cut_times.strip() else []
     if cuts and (cuts != sorted(set(cuts)) or cuts[0] <= 0):
         raise ValueError("Cut times must be strictly increasing and inside the selected timeline.")
@@ -200,9 +222,12 @@ def _clock(mode, seconds, video, timing_audio, image_count, prompts, cut_times, 
             mode = DURATIONS[0]
     else:
         count = max(1, image_count)
-        if count == 1 and mode == DURATIONS[2] and not cut_times.strip():
+        if image_count > 1 and image_assignment == PER_SOURCE and not cuts and len(prompts) > image_count:
+            still_counts = _still_prompt_counts(prompts, image_count)
+        elif count == 1 and mode == DURATIONS[2] and not cuts:
             count = max(count, len(prompts))
-        spans = tuple((f"clip-{i + 1}", Fraction(i), Fraction(i + 1)) for i in range(count))
+        boundaries = accumulate(still_counts or (1,) * count, initial=0)
+        spans = tuple((f"clip-{i + 1}", Fraction(a), Fraction(b)) for i, (a, b) in enumerate(pairwise(boundaries)))
     if mode == DURATIONS[0]:
         if source is None:
             raise ValueError("Source clip lengths requires a reference video.")
@@ -215,7 +240,8 @@ def _clock(mode, seconds, video, timing_audio, image_count, prompts, cut_times, 
     elif mode in DURATIONS[2:]:
         if seconds == -1:
             raise ValueError("Connect a reference video to use −1 for its available duration.")
-        total = Fraction(str(seconds)) * (len(spans) if mode == DURATIONS[2] else 1)
+        clips = len(prompts) if still_counts else len(spans)
+        total = Fraction(str(seconds)) * (clips if mode == DURATIONS[2] else 1)
     else:
         raise ValueError("Choose a duration source.")
     if not 0 < total <= 86400:
@@ -225,17 +251,15 @@ def _clock(mode, seconds, video, timing_audio, image_count, prompts, cut_times, 
         # With no real source boundaries, the supplied shots define the scene clock.
         spans = (("clip-1", Fraction(0), Fraction(1)),)
     source_duration = spans[-1][2]
-    def output_time(i, moment):
-        start, end = spans[i][1:]
-        if mode == DURATIONS[2]:
-            return (i + (moment - start) / (end - start)) * total / len(spans)
-        return moment * total / source_duration
+
+    def project(moment):
+        return round(moment * total * fps / source_duration)
 
     edges = {0, end_frame}
     owners = []
     for i, (identity, start, end) in enumerate(spans):
-        a = round(output_time(i, start) * fps)
-        b = end_frame if i + 1 == len(spans) else round(output_time(i, end) * fps)
+        a = project(start)
+        b = end_frame if i + 1 == len(spans) else project(end)
         if a >= b:
             raise ValueError("Each source clip needs at least one retained frame.")
         source_start = original_spans[i][1] if original_spans else start
@@ -259,9 +283,6 @@ def _clock(mode, seconds, video, timing_audio, image_count, prompts, cut_times, 
             else:
                 prompt_times = sorted(set(source_starts).union(cuts))
 
-            def project(moment):
-                return round(output_time(bisect_right(source_starts, moment) - 1, moment) * fps)
-
             # Keep prompt ownership on the source clock. Several source shots can
             # start on one output frame, or at the exclusive end of the render.
             prompt_frames = [project(t) for t in prompt_times]
@@ -271,6 +292,8 @@ def _clock(mode, seconds, video, timing_audio, image_count, prompts, cut_times, 
             if len(set(cut_frames)) != len(cuts) or min(cut_frames) <= 0 or max(cut_frames) >= end_frame:
                 raise ValueError("Each explicit scene needs at least one retained frame.")
         edges.update(cut_frames)
+    elif still_counts:
+        edges.update(project(beat) for beat in range(1, len(prompts)))
     elif len(prompts) > len(spans):
         if len(spans) != 1:
             raise ValueError("Supply cut times when there are more scene prompts than source clips.")
@@ -439,10 +462,11 @@ def _h3_layout(model, scenes, guide, sound, cap, max_visible_frames, opening, la
     return plan, total
 
 
-def _h3_scene_layout(shots, transitions, protected, group_limit, keep_source_joins, closing_index,
+def _h3_scene_layout(shots, transitions, protected, group_limit, has_reference_video, closing_index,
                      model, guide, sound, capacity, opening, later, guidance, skip_tail):
-    boundaries = resolve_transitions(shots, transitions, h3=True, protect_source_edits=protected)
-    continuous_splits = bool(transitions and transitions["rules"].get(0, ("Cut",))[0] == "Continue shot" and not protected)
+    boundaries = resolve_transitions(shots, transitions, h3=True, protect_source_edits=protected,
+                                     has_reference_video=has_reference_video)
+    continuous_splits = bool(transitions and transitions["rules"].get(0, ("Cut",))[0] != "Cut" and not protected)
     motion = motion_regions(shots, boundaries, guidance, continuous_splits,
                             paired_endpoints=model == MODELS[1] or closing_index is not None)
     groups, scenes, closing_slot = (), shots, None
@@ -450,7 +474,7 @@ def _h3_scene_layout(shots, transitions, protected, group_limit, keep_source_joi
         if closing_index is not None:
             closing_slot = shots[closing_index].image if closing_index < len(shots) else closing_index
         groups = _group_shots(shots, model, guidance, capacity, group_limit, opening, later, closing_slot,
-                              keep_source_joins, boundaries, motion)
+                              has_reference_video, boundaries, motion)
         scenes = tuple(replace(group.shots[0], end=group.shots[-1].end) for group in groups)
         if closing_slot is not None:
             closing_index = next((i for i, s in enumerate(scenes) if s.image == closing_slot), len(scenes))
@@ -520,7 +544,8 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
         }
         part_count = len(wan_parts(plan))
         shots = scenes = _assign_images(scenes, len(frames), image_assignment, total)
-        boundaries = resolve_transitions(shots, transitions, h3=False, protect_source_edits=False)
+        boundaries = resolve_transitions(shots, transitions, h3=False, protect_source_edits=False,
+                                         has_reference_video=reference_video is not None)
     else:
         if not is_h3_frame_count(h3_capacity) or not 0 <= max(opening, later) < h3_capacity or min(opening, later) < 0:
             raise ValueError("Use an H3 render capacity from 124 to 362 on the 17k+5 grid with room for visible frames.")
@@ -554,7 +579,7 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     metadata = {"sources": sources, "scene_sources": [s.source for s in scenes], "scene_images": starts,
                 "image_assignment": image_assignment, "guidance": guidance, "duration_source": duration_source}
     if transitions and (protected or model == MODELS[2]) and any(
-        shot == "Continue shot" or weight for shot, weight, _, _ in transitions["rules"].values()
+        shot != "Cut" or weight for shot, weight, _, _ in transitions["rules"].values()
     ):
         metadata["transition_note"] = ("H3 lip-sync follows the reference video's cuts and uses each incoming prompt at full strength."
                                        if protected else "WAN InfiniteTalk uses its own motion and prompt conditioning.")
