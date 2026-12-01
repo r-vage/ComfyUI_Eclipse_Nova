@@ -7,6 +7,7 @@ from itertools import accumulate, groupby, pairwise
 
 import torch.nn.functional as F
 
+from .audio_timeline import align_activity_gap, waveform_audio_activity
 from .image_helpers import flatten_images
 from .minimax_h3_clips import H3Clip, H3ClipPlan
 from .minimax_h3_native_plan import fit_soundtrack, source_spans
@@ -34,6 +35,7 @@ from .video_scene_transitions import (
     resolve_transitions,
     transition_report,
 )
+from .video_timing import check_media_interrupt
 from .wan_timeline import WAN_KIND, build_extension_tasks, wan_parts
 
 TIMELINE_TYPE = "ECLIPSE_VIDEO_TIMELINE"
@@ -46,6 +48,8 @@ CYCLE = "Cycle at scene cuts"
 EQUAL_TIME = "Equal time at scene cuts"
 IMAGE_ASSIGNMENTS = (PER_SOURCE, IN_ORDER, CYCLE, EQUAL_TIME)
 SHOT_MODES = ("Separate at cuts", "Group timed shots")
+AUTO_SHOT_TIMINGS = ("Even spacing", "Activity resumes", "Silence starts")
+DEFAULT_GAP_SEARCH_SECONDS = 1.5
 MIN_GROUP_SECONDS = 0.05  # Smallest hundredth of a second that can contain one 24 FPS frame.
 MAX_GROUP_SECONDS = 15.0
 
@@ -341,6 +345,46 @@ def _assign_images(scenes, count, assignment, total):
     return tuple(replace(scene, image=image) for scene, image in zip(scenes, indices, strict=True))
 
 
+def _align_automatic_shots(scenes, sources, audio, track, fps, mode, window, first_minimum):
+    """Move automatic boundaries and their synthetic source spans together."""
+    label = f"Automatic shot timing · {mode}"
+    if len(scenes) == 1:
+        return scenes, f"{label} · One shot spans the timeline."
+    if audio is None or window == 0:
+        reason = "no audio available" if audio is None else "search window is zero"
+        return scenes, f"{label} · Even targets kept ({reason})."
+    total = scenes[-1].end
+    wave, rate = audio_shape(audio)
+    sample_limit = math.ceil(Fraction(total * rate, fps))
+    check_media_interrupt()
+    activity = waveform_audio_activity({**audio, "waveform": wave[..., :sample_limit]})
+    edge = "activity_resume" if mode == "Activity resumes" else "silence_start"
+    positions = {0: 0, total: total}
+    minimum = first_minimum
+    matched = 0
+    window_frames = math.floor(Fraction(str(window)) * fps)
+    silence_seconds, resume_seconds = 0.5, 0.2
+    for scene in scenes[1:]:
+        check_media_interrupt()
+        # Evidence can extend past the search radius. Only the switch has to fit.
+        # Reserve the following even target in case it has no qualifying gap.
+        found, _ = align_activity_gap(
+            activity, scene.start, fps, edge, window + silence_seconds, silence_seconds, resume_seconds,
+            minimum_frame=max(minimum, scene.start - window_frames),
+            maximum_frame=min(scene.end - 1, scene.start + window_frames),
+        )
+        frame = scene.start if found is None else found
+        positions[scene.start] = frame
+        matched += found is not None
+        minimum = frame + 1
+    for source in sources:
+        source["start"], source["end"] = positions[source["start"]], positions[source["end"]]
+    aligned = tuple(replace(s, start=positions[s.start], end=positions[s.end]) for s in scenes)
+    report = (f"{label} · {track} · Quiet gaps matched {matched} of {len(scenes) - 1} switches "
+              f"within ±{window:g} s. Unmatched switches keep their even timing.")
+    return aligned, report
+
+
 def scene_image_report(metadata):
     starts = metadata.get("scene_images")
     if not isinstance(starts, list) or not starts or any(type(i) is not int or i < 0 for i in starts):
@@ -493,25 +537,52 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
                   images=None, reference_video=None, timing_audio=None, conditioning_audio=None, soundtrack=None,
                   guidance="First frame", h3_capacity=362, wan_context=81, wan_overlap=9,
                   opening_warmup=0., warmup=0., skip_tail_frames=0, image_assignment=PER_SOURCE,
-                  shot_mode=SHOT_MODES[0], transitions=None, max_group_seconds=MAX_GROUP_SECONDS):
+                  shot_mode=SHOT_MODES[0], transitions=None, max_group_seconds=MAX_GROUP_SECONDS,
+                  automatic_shot_timing=AUTO_SHOT_TIMINGS[0], quiet_search_seconds=DEFAULT_GAP_SEARCH_SECONDS,
+                  activity_audio=None):
     if model not in MODELS or guidance not in GUIDES:
         raise ValueError("Unknown video model or guidance mode.")
     if image_assignment not in IMAGE_ASSIGNMENTS:
         raise ValueError("Unknown timeline image assignment.")
     if shot_mode not in SHOT_MODES:
         raise ValueError("Choose a timeline shot mode.")
+    if automatic_shot_timing not in AUTO_SHOT_TIMINGS:
+        raise ValueError("Choose an automatic shot timing mode.")
     fps = 25 if model == MODELS[2] else int(H3_FPS)
     frames = flatten_images(images)
     if model != MODELS[0] and not frames:
         raise ValueError("Lip-sync generation requires a reference image.")
     if guidance == GUIDES[2] and model == MODELS[0] and not frames:
         raise ValueError("Active reference guidance requires a source image.")
+    global_prompt = global_prompt or ""
+    cut_times = cut_times or ""
     scenes, sources, source_edits = _clock(duration_source, seconds, reference_video, timing_audio, len(frames),
                                            scene_prompts, cut_times, global_prompt, fps, image_assignment)
     scene_count = len(scenes)
     total = scenes[-1].end
     guide = _fit_guide(conditioning_audio, total, fps) if model != MODELS[0] else None
     sound = fit_soundtrack(soundtrack, total, fps)
+    timing_report = ""
+    if automatic_shot_timing != AUTO_SHOT_TIMINGS[0]:
+        if reference_video is not None or cut_times.strip():
+            timing_report = "Automatic shot timing · Using supplied cut times or reference-video timing."
+        else:
+            if type(quiet_search_seconds) not in (int, float) or not 0 <= quiet_search_seconds <= 30:
+                raise ValueError("Quiet-gap search must be between 0 and 30 seconds.")
+            if activity_audio is not None:
+                track = "Activity audio"
+            elif guide is not None:
+                activity_audio, track = guide, "Conditioning track"
+            elif sound is not None:
+                activity_audio, track = sound, "Final soundtrack"
+            else:
+                activity_audio, track = timing_audio, "Duration track"
+            scenes, timing_report = _align_automatic_shots(
+                scenes, sources, activity_audio, track, fps, automatic_shot_timing, quiet_search_seconds,
+                wan_overlap if model == MODELS[2] else 1)
+            if len(scenes) > 1:
+                times = ", ".join(f"{s.start / fps:.3f}" for s in scenes[1:])
+                timing_report += f"\nShot switches (s) · {times}"
     opening, later = round(opening_warmup * fps), round(warmup * fps)
     closing_image_index = None
     if frames and model != MODELS[2] and guidance == GUIDES[1] and image_assignment != PER_SOURCE:
@@ -600,6 +671,9 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     omitted = scenes[-1].end - total
     report = (f"{model} · Source clips {len(sources)} · Scenes {scene_count} · Render parts {part_count}\n"
               f"{total} retained frames at {fps} FPS ({total / fps:.3f} s). Skipped final continuation: {omitted} frames.")
+    if timing_report:
+        report += "\n" + timing_report
+        metadata["shot_timing_report"] = timing_report
     if image_report := scene_image_report(metadata):
         report += "\n" + image_report
     if transitions_text := transition_report(metadata):

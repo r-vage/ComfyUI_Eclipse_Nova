@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-01
+
+### Version: 1.0.57
+
+- **Feat**
+  - Video Timeline Planner can switch images at the start of a quiet gap or on the first frame at or after sustained sound returns. Connect a vocal stem to Activity audio to time the shots independently of the conditioning and final tracks. The planner and saved-run reports list the switch times, including when a shot keeps its original timing.
+  - Video Loop End includes the opening render prompt and model name in generation metadata for memory, temporary and persistent renders. Load Video Run also recovers the opening prompt from older WAN checkpoints and reflects edits to the opening part.
+- **Fix**
+  - Bypassing the global direction, scene prompts or optional description writer lets image-only plans use their available prompts.
+- **Changed files**
+  - core/audio_timeline.py
+  - core/video_checkpoint.py
+  - core/video_run_report.py
+  - core/video_timeline.py
+  - py/RvVideo_Timeline.py
+  - Readme/Video_Timeline.md
+  - pyproject.toml
+
 ## 2026-11-30
 
 ### Version: 1.0.56

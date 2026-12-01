@@ -18,6 +18,7 @@ from .minimax_h3_clips import (
     prepare_reference_plan,
     reference_pair,
 )
+from .minimax_h3_prompts import segment_prompt
 from .minimax_h3_segment_plan import PLAN_KIND, audio_shape, segment_reference_count
 from .video_part_prompts import apply_prompt_edits, source_key
 from .video_resume import (
@@ -35,6 +36,7 @@ from .video_run import (
     run_revision,
 )
 from .video_scene_transitions import picture_context
+from .wan_timeline import WAN_KIND
 
 CHECKPOINT = "checkpoint.json"
 
@@ -72,8 +74,6 @@ def render_inputs(plan, width, height, **kwargs):
         plan = plan.plan
     kind, _, _ = plan_ranges(plan)
     if isinstance(plan, dict) and plan["kind"] == "WAN_LIPSYNC_PLAN" and "reviewed_prompts" not in plan:
-        from .minimax_h3_prompts import segment_prompt
-
         directions = [segment_prompt(kwargs.get("prompts", ""), i) for i in range(plan["image_count"])]
         if kwargs.get("first_part_prompt"):
             directions[0] = segment_prompt(kwargs.get("prompts", ""), 0, kwargs["first_part_prompt"])
@@ -130,28 +130,48 @@ def render_inputs(plan, width, height, **kwargs):
     return data
 
 
-def _delivery_context(audio, trim_start, metadata):
-    return {"audio": audio, "trim_start": trim_start, **picture_context(metadata)}
+def _delivery_context(audio, trim_start, plan, prompts, opening, loader):
+    # Export the resolved first part, including a saved Part Prompt Editor override.
+    # Caption and transition consumers share this delivery pipe with IO Generation Data.
+    if isinstance(plan, H3ClipPlan):
+        metadata = plan.source_metadata
+        first = plan.clips[0].prompt if plan.clips else ""
+    else:
+        metadata = plan.get("source_metadata")
+        first = ""
+        if clips := plan.get("clips"):
+            first = clips[0].get("prompt", "")
+        elif plan.get("kind") == WAN_KIND:
+            first = segment_prompt(prompts, 0, opening, plan=plan, task=plan.get("base_prompt") or None)
+        elif plan.get("kind") == PLAN_KIND and (tasks := plan.get("tasks")):
+            first = segment_prompt(prompts, tasks[0]["prompt_index"], opening, plan, tasks[0])
+    context = {"audio": audio, "trim_start": trim_start, **picture_context(metadata)}
+    if first:
+        context["text_pos"] = first
+    if loader and loader.get("model"):
+        context["model_name"] = loader["model"]
+    return context
 
 
 def caption_context(data):
-    plan = data.plan
-    metadata = plan.get("source_metadata") if isinstance(plan, dict) else getattr(plan, "source_metadata", None)
-    return _delivery_context(data.caption_audio, data.caption_start, metadata)
+    return _delivery_context(data.caption_audio, data.caption_start, data.plan, data.prompts, data.first_part_prompt,
+                             data.video_loader)
 
 
 def load_run_context(run_path, audio=None, *, include_report=False):
-    from .video_run_report import checkpoint_family, settings_text
+    from .video_run_report import checkpoint_family, saved_loader, settings_text
 
     root = manifest_path(run_path).parent
     manifest = read_json_object(root / "run.json")
     value = read_json_object(_contained_file(root, manifest["checkpoint"])) if manifest.get("checkpoint") else {}
     item = value.get("caption_audio")
+    loader = saved_loader(root, manifest, value)
     captions = _delivery_context(_load_audio(root, item) if item is not None else audio,
                                  value.get("caption_start", 0.0) if item is not None else 0.0,
-                                 value.get("plan", {}).get("source_metadata"))
+                                 value.get("plan", {}), value.get("prompts", ""), value.get("first_part_prompt", ""),
+                                 loader)
     result = captions, checkpoint_family(value)
-    return (*result, settings_text(root, manifest, value)) if include_report else result
+    return (*result, settings_text(root, manifest, value, loader=loader)) if include_report else result
 
 
 def load_caption_context(run_path, audio=None):
@@ -291,14 +311,14 @@ def prepare_video_loop(storage, restart_part, previous=None, run_path=None, prom
             report += f" FMF images 1 → 2 → 1; scene cuts at {', '.join(f'{start:g}s' for start in starts)}. Later scenes keep image 1."
     else:
         raise ValueError("Video Loop Start is for New, Resume or Update; route Load saved run directly to output.")
+    if remaining and loader_metadata and any(loader_metadata):
+        from .video_run_report import workflow_loader
+        from .video_timeline import model_path
+
+        data = replace(data, video_loader=workflow_loader(*loader_metadata, model_path(data.plan)))
     if storage.mode == "persistent" and remaining:
         root = (getattr(previous, "run_directory", None) or getattr(previous, "_eclipse_run_directory", None)
                 or create_run_directory(storage))
-        if loader_metadata and any(loader_metadata):
-            from .video_run_report import workflow_loader
-            from .video_timeline import model_path
-
-            data = replace(data, video_loader=workflow_loader(*loader_metadata, model_path(data.plan)))
         save_checkpoint(root, data, run_path if storage.run_mode != "New run" else None)
         manifest = Path(root) / "run.json"
         if manifest.is_file():

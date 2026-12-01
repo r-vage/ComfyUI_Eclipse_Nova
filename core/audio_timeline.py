@@ -108,27 +108,27 @@ def encoded_audio_activity(
     return smoothed, ""
 
 
-def _sustained_activity_start(
-    active_mask: torch.Tensor,
-    high_mask: torch.Tensor,
-    start_index: int,
-    hold_samples: int,
-) -> int | None:
-    # Confirm a sustained departure from the quiet band with a high-activity
-    # sample. Return its onset, including a softer lead-in, rather than waiting
-    # for every sample to exceed the high threshold throughout the hold.
-    index = start_index
-    while index < active_mask.numel():
-        if not bool(active_mask[index].item()):
-            index += 1
-            continue
-        run_start = index
-        while index < active_mask.numel() and bool(active_mask[index].item()):
-            index += 1
-        if index - run_start >= hold_samples and bool(
-            high_mask[run_start:index].any().item()
-        ):
-            return run_start
+def _gap_resume(
+    activity: torch.Tensor, start: int, stop: int, quiet: float, high: float, hold: int,
+) -> tuple[int, int] | None:
+    """Return the end of the quiet interval and the first sustained onset after it."""
+    gap_end = onset = None
+    has_peak = False
+    # A long pause may continue beyond the cut search window. Bound temporary
+    # storage and stop as soon as the resumed activity meets the hold.
+    for offset in range(start, stop, 500):
+        levels = activity[offset:min(offset + 500, stop)].tolist()
+        for index, level in enumerate(levels, offset):
+            if level <= quiet:
+                onset, has_peak = None, False
+                continue
+            if onset is None:
+                onset = index
+            if gap_end is None:
+                gap_end = index
+            has_peak = has_peak or level >= high
+            if has_peak and index - onset + 1 >= hold:
+                return gap_end, onset
     return None
 
 
@@ -159,12 +159,15 @@ def align_activity_gap(
 
     silence_threshold = torch.quantile(local_activity, 0.30).item()
     resume_threshold = torch.quantile(local_activity, 0.60).item()
+    if silence_threshold == resume_threshold:
+        # A steady vocal with a short pause can put both quantiles on the loud
+        # plateau. Separate the quieter samples so the return can be detected.
+        silence_threshold = (silence_threshold + local_activity.min().item()) / 2
     low_mask = local_activity <= silence_threshold
-    high_mask = local_activity >= resume_threshold
     silence_samples = max(1, math.ceil(min_silence_duration * ENCODED_ACTIVITY_FPS))
     hold_samples = max(1, math.ceil(resume_hold_duration * ENCODED_ACTIVITY_FPS))
 
-    candidates: list[tuple[int, int, int, float]] = []
+    candidates: list[tuple[int, int, int, float, int]] = []
     index = 0
     while index < low_mask.numel():
         if not bool(low_mask[index].item()):
@@ -178,19 +181,20 @@ def align_activity_gap(
         if run_end - run_start < silence_samples:
             continue
 
-        resume_start = _sustained_activity_start(
-            ~low_mask, high_mask, run_end, hold_samples
-        )
-        if resume_start is None:
-            continue
-
         global_start = window_start + run_start
-        global_end = window_start + run_end
-        global_resume = window_start + resume_start
+        if (transition_edge == "silence_start" and run_start == 0 and window_start > 0
+                and activity[window_start - 1].item() <= silence_threshold):
+            continue  # The pause was already in progress before this window.
+        stop = activity.numel() if transition_edge == "silence_start" else window_end
+        resume = _gap_resume(activity, window_start + run_end, stop, silence_threshold, resume_threshold, hold_samples)
+        if resume is None:
+            continue
+        global_end, global_resume = resume
         selected_sample = (
             global_start if transition_edge == "silence_start" else global_resume
         )
-        selected_frame = round(selected_sample / ENCODED_ACTIVITY_FPS * fps)
+        frame_position = selected_sample * fps / ENCODED_ACTIVITY_FPS
+        selected_frame = math.ceil(frame_position) if transition_edge == "activity_resume" else round(frame_position)
         if minimum_frame is not None and selected_frame < minimum_frame:
             continue
         if maximum_frame is not None and selected_frame > maximum_frame:
@@ -201,7 +205,7 @@ def align_activity_gap(
             interval_distance = ideal_sample - (global_end - 1)
         else:
             interval_distance = 0.0
-        candidates.append((global_start, global_end, global_resume, interval_distance))
+        candidates.append((global_start, global_end, global_resume, interval_distance, selected_frame))
 
     if not candidates:
         return (
@@ -209,19 +213,17 @@ def align_activity_gap(
             "no activity gap met both the silence and sustained-resume requirements",
         )
 
-    def candidate_key(candidate: tuple[int, int, int, float]) -> tuple[float, float]:
+    def candidate_key(candidate: tuple[int, int, int, float, int]) -> tuple[float, float]:
         selected_sample = (
             candidate[0] if transition_edge == "silence_start" else candidate[2]
         )
         return candidate[3], abs(selected_sample - ideal_sample)
 
     selected = min(candidates, key=candidate_key)
-    selected_sample = selected[0] if transition_edge == "silence_start" else selected[2]
-    aligned_frame = round(selected_sample / ENCODED_ACTIVITY_FPS * fps)
     details = (
         f"gap {selected[0] / ENCODED_ACTIVITY_FPS:.3f}s-"
         f"{selected[1] / ENCODED_ACTIVITY_FPS:.3f}s, resume "
         f"{selected[2] / ENCODED_ACTIVITY_FPS:.3f}s, thresholds "
         f"{silence_threshold:.6f}/{resume_threshold:.6f}"
     )
-    return aligned_frame, details
+    return selected[4], details

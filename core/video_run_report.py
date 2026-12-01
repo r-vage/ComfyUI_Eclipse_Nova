@@ -112,14 +112,17 @@ def saved_loader(root, manifest, checkpoint):
     return workflow_loader(archive("workflow"), archive("prompt"), checkpoint_family(checkpoint))
 
 
-def settings_text(root, manifest, checkpoint):
-    loader = saved_loader(root, manifest, checkpoint)
+def settings_text(root, manifest, checkpoint, *, loader=None):
+    if loader is None:
+        loader = saved_loader(root, manifest, checkpoint)
     lines = [f"Video task · {checkpoint_family(checkpoint) or 'Not recorded'}",
              f"Loader preset · {loader.get('preset') or 'Not recorded'}",
              f"Model file · {loader.get('model') or 'Not recorded'}"]
     metadata = _mapping(_mapping(checkpoint.get("plan")).get("source_metadata"))
     if images := scene_image_report(metadata):
         lines.append(images)
+    if isinstance(timing := metadata.get("shot_timing_report"), str) and timing:
+        lines.append(timing)
     if groups := shot_group_report(metadata):
         lines.append(groups)
     if transitions := transition_report(metadata):

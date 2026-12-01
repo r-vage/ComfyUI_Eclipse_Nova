@@ -8,6 +8,8 @@ from ..core.minimax_h3_clips import CLIP_PLAN_TYPE, clip_at, clip_conditioning
 from ..core.minimax_h3_prompts import segment_prompt
 from ..core.video_scene_transitions import TRANSITIONS_TYPE
 from ..core.video_timeline import (
+    AUTO_SHOT_TIMINGS,
+    DEFAULT_GAP_SEARCH_SECONDS,
     DURATIONS,
     GUIDES,
     IMAGE_ASSIGNMENTS,
@@ -22,6 +24,12 @@ from ..core.video_timeline import (
 from ..core.wan_timeline import WAN_KIND, resolve_wan_part, wan_parts
 
 _CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO.value
+
+
+def _optional_prompts(values):
+    # A bypassed socket can produce [None]. An active writer returning [] still
+    # needs the usual prompt-count diagnostic.
+    return None if missing_input(values) else values
 
 
 class RvVideo_TimelineAudio(io.ComfyNode):
@@ -75,7 +83,7 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
                     io.String.Input("scene_prompts", optional=True, force_input=True),
                     io.String.Input("cut_times", default="", tooltip="Comma-separated cut times in source seconds when using video, otherwise in output seconds."),
                     io.Video.Input("reference_video", optional=True), io.Image.Input("images", optional=True),
-                    io.Audio.Input("timing_audio", optional=True, lazy=True, tooltip="Duration for Audio track length."),
+                    io.Audio.Input("timing_audio", optional=True, lazy=True, tooltip="Duration for Audio track length. Native H3 can also use this track for automatic quiet-gap timing when there is no final soundtrack."),
                     io.Audio.Input("conditioning_audio", optional=True, lazy=True, tooltip="Vocal guide for lip-sync. Excess is trimmed and missing time padded with silence."),
                     io.Audio.Input("soundtrack", optional=True, tooltip="Final recording. A short excerpt repeats to fit. Native H3 generates sound when disconnected."),
                     io.String.Input("analysis_opening", optional=True, force_input=True,
@@ -87,7 +95,15 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
                     io.Custom(TRANSITIONS_TYPE).Input("transitions", optional=True, tooltip="Optional outgoing shot, prompt and picture settings from Video Transition to Next."),
                     io.Float.Input("max_group_seconds", display_name="Max group duration (s)", optional=True,
                                    default=MAX_GROUP_SECONDS, min=MIN_GROUP_SECONDS, max=MAX_GROUP_SECONDS, step=0.01,
-                                   tooltip="Group timed shots only. Maximum visible seconds per H3 render, rounded down to whole frames at 24 FPS. Groups end at cuts when possible. A longer shot continues with its own prompt. Hidden warmup and padding use render capacity separately.")],
+                                   tooltip="Group timed shots only. Maximum visible seconds per H3 render, rounded down to whole frames at 24 FPS. Groups end at cuts when possible. A longer shot continues with its own prompt. Hidden warmup and padding use render capacity separately."),
+                    io.Combo.Input("automatic_shot_timing", display_name="Automatic shot timing", optional=True,
+                                   options=list(AUTO_SHOT_TIMINGS), default=AUTO_SHOT_TIMINGS[0],
+                                   tooltip="Without a reference video or explicit cuts, keep evenly spaced shots, or switch at the start of a quiet gap or when activity resumes. Unmatched switches keep their even target. Connect isolated vocals to Activity audio to follow pauses in singing."),
+                    io.Float.Input("quiet_search_seconds", display_name="Quiet-gap search (s)", optional=True,
+                                   default=DEFAULT_GAP_SEARCH_SECONDS, min=0, max=30, step=0.1,
+                                   tooltip="Seconds on either side of each automatic target to search. A gap needs at least 0.5 s of low activity and 0.2 s of resumed activity."),
+                    io.Audio.Input("activity_audio", display_name="Activity audio", optional=True, lazy=True,
+                                   tooltip="Optional timing guide, such as isolated vocals aligned to the same excerpt. Used only for automatic quiet-gap timing. With this disconnected, lip-sync uses Conditioning track and Native H3 uses Final soundtrack or Duration track.")],
             outputs=[io.Custom(TIMELINE_TYPE).Output("timeline"), io.String.Output("scene_prompts", is_output_list=True,
                          tooltip="Initial generation text per scene or H3 shot group, in review order."),
                      io.Image.Output("scene_images", is_output_list=True, tooltip="One assigned image per original shot, paired with description_prompts."), io.String.Output("report"),
@@ -98,20 +114,34 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
             hidden=[io.Hidden.dynprompt, io.Hidden.unique_id])
 
     @classmethod
-    def check_lazy_status(cls, model, duration_source, timing_audio=None, conditioning_audio=None, **_):
+    def check_lazy_status(cls, model, duration_source, timing_audio=None, conditioning_audio=None,
+                          automatic_shot_timing=None, quiet_search_seconds=None, reference_video=None, cut_times=None,
+                          soundtrack=None, scene_prompts=None, analysis_opening=None, images=None, activity_audio=None, **_):
         requested = []
         # ComfyUI passes (None,) for a pending link on a list-input node.
-        if unwrap_value(duration_source) == DURATIONS[1] and missing_input(timing_audio):
-            requested.append("timing_audio")
-        if unwrap_value(model) != MODELS[0] and missing_input(conditioning_audio):
-            requested.append("conditioning_audio")
+        native = unwrap_value(model) == MODELS[0]
+        gap_timing = (unwrap_value(automatic_shot_timing, AUTO_SHOT_TIMINGS[0]) != AUTO_SHOT_TIMINGS[0]
+                      and unwrap_value(quiet_search_seconds, DEFAULT_GAP_SEARCH_SECONDS) > 0
+                      and missing_input(reference_video) and (missing_input(cut_times) or not unwrap_value(cut_times, "").strip())
+                      and (len(_optional_prompts(scene_prompts) or ()) + bool(unwrap_value(analysis_opening)) > 1
+                           or len(flatten_images(images)) > 1))
         connected = cls.hidden.dynprompt.get_node(cls.hidden.unique_id)["inputs"]
+        pending_stem = ("activity_audio" in connected and missing_input(activity_audio)
+                        and not isinstance(activity_audio, list))
+        if gap_timing and pending_stem:
+            requested.append("activity_audio")
+        use_timing_track = (gap_timing and native and not pending_stem
+                            and missing_input(activity_audio) and missing_input(soundtrack))
+        if missing_input(timing_audio) and (unwrap_value(duration_source) == DURATIONS[1] or use_timing_track):
+            requested.append("timing_audio")
+        if not native and missing_input(conditioning_audio):
+            requested.append("conditioning_audio")
         return [name for name in requested if name in connected]
 
     @classmethod
     def execute(cls, scene_prompts=None, images=None, analysis_opening=None, **inputs):
         opening = unwrap_value(analysis_opening)
-        directions = ([opening] if opening else []) + list(scene_prompts or ())
+        directions = ([opening] if opening else []) + list(_optional_prompts(scene_prompts) or ())
         timeline = plan_timeline(**{k: unwrap_value(v) for k, v in inputs.items()},
                                  scene_prompts=directions, images=images)
         plan = timeline.plan
@@ -146,7 +176,7 @@ class RvVideo_TimelineGenerationPrompts(io.ComfyNode):
     @classmethod
     def execute(cls, timeline, descriptions=None, sound_description=None):
         return io.NodeOutput(unwrap_value(timeline).generation_prompts(
-            descriptions, sound_description=unwrap_value(sound_description) or ""))
+            _optional_prompts(descriptions), sound_description=unwrap_value(sound_description) or ""))
 
 
 class RvVideo_TimelineIO(io.ComfyNode):

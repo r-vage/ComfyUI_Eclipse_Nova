@@ -1,6 +1,6 @@
 # Video Timeline
 
-Open `Unified_Video_Timeline_Nova.3.json` in ComfyUI to follow this guide. The workflow has a separate Civitai page. [Workflow release page](https://civitai.red/models/3061803/lipsync-minimax-h3-wan-infinitetalk-h3-native-tfl2va-ref2va)
+Open `Unified_Video_Timeline_Nova.4.json` in ComfyUI to follow this guide. The workflow has a separate Civitai page. [Workflow release page](https://civitai.red/models/3061803/lipsync-minimax-h3-wan-infinitetalk-h3-native-tfl2va-ref2va)
 
 Choose the render path in **Video Timeline Planner** and the duration mode in **Video Timeline Duration**. The planner report gives the retained frame count, duration and number of render parts before sampling.
 
@@ -24,6 +24,10 @@ Enable the pictures in **Load Image Timeline** in the order you want to use them
 | Equal time at scene cuts | The planner aims for one third of the total duration per picture. Each change uses the nearest available cut that leaves a scene for each remaining picture. An exact tie uses the earlier cut. |
 
 The cut-based choices use the existing scene boundaries. A source video with no cuts stays one scene. With fewer scenes than pictures, equal-time assignment uses the first pictures in order. Render-capacity splits and warmup frames stay within the same scene.
+
+With one shot per still, an empty cut list and **Audio track length**, the planner gives each image an equal share of the song. **Automatic shot timing** sets when the next shot starts. **Even spacing** keeps the original targets. **Activity resumes** holds the outgoing image through a nearby quiet gap and switches on the first video frame at or after sustained sound returns. **Silence starts** switches at the beginning of the gap. **Quiet-gap search (s)** defaults to 1.5 seconds on each side of a target. The selected edge must fall within this window. A qualifying gap needs 0.5 seconds of low activity followed by 0.2 seconds of sustained activity. For **Silence starts**, that return can occur later in the track. If no gap qualifies, the switch stays at its original frame. Manual cuts and reference-video timing take priority.
+
+Connect an aligned vocal stem to the planner’s optional **Activity audio** to time shots to pauses in singing. In Nova.4, enable **LS vocal isolation** to supply that stem. **Conditioning track** and **Final soundtrack** can both keep the full mix. When the activity input is empty, the two lip-sync paths use **Conditioning track**. Native H3 uses its final soundtrack, falling back to **Duration track**. The planner and saved-run reports list the resolved switch times and how many matched a gap.
 
 Choose **First frame** to start each scene with its assigned picture. For either H3 path, **First and last** with **Cycle at scene cuts** guides successive scenes from 1→2, 2→3, 3→1 and repeats, including the final scene. **In order at scene cuts** gives 1→2, 2→3, then 3→3. Equal-time guidance targets the next scene's assigned picture and holds the final picture at the end. WAN InfiniteTalk takes one reference per scene. The planner report and **Preview run report** show the picture numbers in scene order. Use **New run** to apply a different assignment to a completed video.
 
