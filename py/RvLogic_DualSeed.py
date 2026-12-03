@@ -19,7 +19,7 @@ class RvLogic_DualSeed(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="Dual Seed_v2 [Eclipse Nova]",
-            display_name="Dual Seed_v2",
+            display_name="Dual Seed",
             category=CATEGORY.MAIN.value + CATEGORY.PRIMITIVE.value,
             description="Independent Image and Prompt seeds with a shared 64-bit toggle and the last 50 seed pairs in Results.",
             inputs=[io.String.Input("configuration", socketless=True,

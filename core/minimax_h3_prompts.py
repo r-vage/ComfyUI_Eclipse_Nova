@@ -1,6 +1,7 @@
 # Shared final text resolution for conditioning and saved-part prompt review.
 import re
 
+from .h3_guidance_template import load_template
 from .minimax_h3_segment_plan import (
     H3_FPS,
     task_uses_intentional_camera_cut,
@@ -13,6 +14,9 @@ _AUDIO_ORDER = ("overall_soundscape", "non_diegetic_music")
 _SHOT_VISUAL = re.compile(r"^[ \t]*(?:integrated_multimodal_description|detailed_description)[ \t]*:", re.MULTILINE | re.IGNORECASE)
 _FIRST_SHOT = re.compile(r"^\[shot\s*1\]\s*", re.IGNORECASE)
 _SHOT_CUE = re.compile(r"\[shot\s*\d+\](?:\s*At\s+\d+:\d{2}(?:\.\d+)?\s*,?\s*(?:the shot cuts\.\s*)?)?\s*", re.IGNORECASE)
+_REFERENCE_DEFINITIONS = re.compile(r"^[ \t]*subject_definitions[ \t]*:", re.MULTILINE | re.IGNORECASE)
+_REFERENCE_SHOT = re.compile(r"(?:^|(?<=[.!?\]]))\s*(\[shot[ \t]*\d+\](?:[ \t]+At \d+:\d{2}(?:\.\d+)?, the shot cuts\.)?)",
+                             re.MULTILINE | re.IGNORECASE)
 _VOCAL_CUE = "Lip-sync each audible syllable. Rest the lips during vocal pauses."
 
 
@@ -49,6 +53,53 @@ def apply_native_sound(prompt, overrides):
     audio = dict(existing) | overrides
     sections = [visual] if visual else []
     sections.extend(f"{key}: {audio[key] or 'N/A'}" for key in _AUDIO_ORDER if key in audio)
+    return "\n\n".join(sections)
+
+
+def reference_motion_prompt(prompt, *, pictured, outlines=False, video_reference=True, audio_reference=False, template=None):
+    """Bind the motion donor and the target across the shots of a Ref2VA render."""
+    visual, audio = _split_audio_sections(prompt)
+    if _REFERENCE_DEFINITIONS.search(visual):
+        return prompt  # A fully authored Ref2VA prompt owns its subject labels.
+    if not (pictured or video_reference or audio_reference):
+        return prompt
+    if template is None:
+        template = load_template()
+    if not (video_reference or audio_reference):
+        # A ControlNet supplies motion separately. Keep the plain visual prompt and any audio sections.
+        directions = template["control_guidance"]["picture"].strip()
+        if not directions or directions in visual:
+            return prompt
+        body = _append_instruction(visual.rstrip(), directions)
+        return "\n\n".join(part for part in (body, prompt[len(visual):].strip()) if part)
+    body = _SHOT_VISUAL.sub("", visual, count=1).strip()
+    roles = template["subject_definitions"]
+    rules = template["retention_analysis"]
+    actions = template["detailed_description"]
+    definitions, retention = [], []
+    if pictured:
+        definitions.append(roles["picture"])
+        retention.extend((rules["subject"], rules["background"]))
+        summary = template["summary"]["picture"]
+        action = actions["picture_video" if video_reference else "picture_control"]
+    else:
+        summary = template["summary"]["video" if video_reference else "audio"]
+        action = actions["video" if video_reference else "control"]
+    if video_reference:
+        definitions.append(roles["outlines" if outlines else "video"])
+        retention.append(rules["video"])
+    if audio_reference:
+        definitions.append(roles["audio"])
+        retention.append(rules["audio"])
+        action = " ".join(filter(None, (action, actions["audio"])))
+    body, shots = _REFERENCE_SHOT.subn(lambda cue: f"\n{cue[1]} {action}".rstrip(), body)
+    body = body.strip()
+    if not shots:
+        body = _append_instruction(body, action)
+    sections = ["subject_definitions:\n" + "\n".join(filter(None, definitions)), "summary:\n" + summary,
+                "retention_analysis:\n" + "\n".join(filter(None, retention)), "detailed_description:\n" + body]
+    if audio:
+        sections.append(prompt[len(visual):].strip())
     return "\n\n".join(sections)
 
 

@@ -6,8 +6,9 @@ from ..core.prompt_review import (
     WIDGET_TYPE,
     outputs,
     prepare_review,
-    review_prompts,
+    review_fingerprint,
     validate_configuration,
+    wait_for_review,
 )
 
 
@@ -44,14 +45,14 @@ class RvText_PromptReview(io.ComfyNode):
         # Keep completed approvals cacheable across downstream selector queues.
         # V3 hidden UNIQUE_ID is not included by every ComfyUI cache version;
         # explicitly separate identical review nodes so each can be approved.
-        return cls.hidden.unique_id if validate_configuration(configuration)["pause"] else False
+        return review_fingerprint(validate_configuration(configuration)["pause"], cls.hidden)
 
     @classmethod
     def execute(cls, configuration, prompts=None, first_prompt=None):
         config = validate_configuration(configuration)
         packet = prepare_review(prompts, first_prompt, config)
         if config["pause"] and packet["texts"]:
-            packet = review_prompts(packet, cls.hidden)
+            packet = wait_for_review(packet, cls.hidden)
         else:
             packet["status"] = "edited" if packet["texts"] != packet["originals"] else "passed"
         return io.NodeOutput(*outputs(packet), ui={"prompt_review": [

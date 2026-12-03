@@ -1,5 +1,5 @@
 /** SPDX-License-Identifier: Apache-2.0
- * Three segmented MiniMax panels share the native DOM configuration lifecycle in both canvases.
+ * The segmented MiniMax panels share the native DOM configuration lifecycle in both canvases.
  */
 import { app } from './comfy/index.js';
 import { ConfigurationPanel } from './eclipse-configuration-panel.js';

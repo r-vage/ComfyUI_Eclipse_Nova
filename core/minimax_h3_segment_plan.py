@@ -1,6 +1,5 @@
 """Planning and validation for MiniMax H3 segmented timelines."""
 
-import math
 from bisect import bisect_right
 from itertools import pairwise
 from typing import Any
@@ -22,12 +21,6 @@ SEGMENT_STRATEGIES = ("hard_cut", "first_last_bridge", "warmup_reset")
 RESET_ANCHORS = ("first_only", "same_first_last_experimental")
 TECHNICAL_SPLIT_SOURCES = ("original_image_reset", "generated_continuation")
 TECHNICAL_SEAM_STYLES = ("plain_reset", "intentional_camera_cut")
-DEFAULT_TECHNICAL_CUT_INSTRUCTION = (
-    "During the hidden lead-in, rapidly orbit to a strong left-side three-quarter "
-    "camera angle and dolly far backward. At the cut, hold a waist-up medium-wide "
-    "shot, visibly different from the prior frontal close-up. Preserve identity, "
-    "wardrobe, scene, lighting, and ongoing action; do not show a frontal close-up."
-)
 REF_IMAGE_SIZES = ("match", "max")
 
 
@@ -51,6 +44,21 @@ def frame_to_sample(frame: int, sample_rate: int) -> int:
     return round(frame / H3_FPS * sample_rate)
 
 
+def fit_h3_vae_audio(audio, render_frames, audio_vae):
+    """Keep local time zero when ComfyUI encodes the H3 audio latent."""
+    from comfy.audio import resample
+    from comfy_extras.nodes_minimax_h3 import temporal_shape
+
+    block = getattr(getattr(audio_vae, "first_stage_model", None), "samples_per_latent", None)
+    if not block:
+        raise ValueError("Connect the MiniMax H3 audio VAE to prepare conditioning audio.")
+    rate = audio_vae.audio_sample_rate
+    wave = resample(audio["waveform"], audio["sample_rate"], rate)
+    samples = temporal_shape(render_frames)[2] * block
+    # Fit only the right edge. A partial block would otherwise be cropped at both ends.
+    return {**audio, "waveform": torch.nn.functional.pad(wave, (0, samples - wave.shape[-1])), "sample_rate": rate}
+
+
 def audio_shape(audio: Any) -> tuple[torch.Tensor, int]:
     if not isinstance(audio, dict):
         raise ValueError("audio must be a valid ComfyUI AUDIO value.")  # noqa: TRY004
@@ -66,102 +74,6 @@ def audio_shape(audio: Any) -> tuple[torch.Tensor, int]:
     ):
         raise ValueError("audio sample rate must be a positive integer value.")
     return waveform, int(sample_rate)
-
-
-def parse_manual_transition_times(
-    value: str,
-    image_count: int,
-    total_frames: int,
-) -> tuple[list[float], list[int]] | None:
-    stripped = value.strip()
-    if not stripped:
-        return None
-    parts = [part.strip() for part in stripped.split(",")]
-    if any(not part for part in parts):
-        raise ValueError("manual_transition_times contains an empty value.")
-    if image_count > 1 and len(parts) > image_count - 1:
-        raise ValueError(
-            "manual_transition_times contains more times than available image transitions."
-        )
-    try:
-        times = [float(part) for part in parts]
-    except ValueError as error:
-        raise ValueError(
-            "manual_transition_times must contain comma-separated seconds."
-        ) from error
-    if any(not math.isfinite(item) for item in times):
-        raise ValueError("manual_transition_times must contain finite values.")
-    if any(item <= 0 for item in times):
-        raise ValueError("manual transition times must be greater than zero.")
-    if any(current <= previous for previous, current in pairwise(times)):
-        raise ValueError("manual transition times must be strictly increasing.")
-    frames = [round(item * H3_FPS) for item in times]
-    if any(
-        frame >= total_frames or (image_count == 1 and frame < 1)
-        for frame in frames
-    ):
-        raise ValueError("manual transition times must be inside the audio timeline.")
-    if len(set(frames)) != len(frames):
-        raise ValueError("manual transition times resolve to duplicate video frames.")
-    return times, frames
-
-
-def space_transition_frames(
-    candidates: list[int], total_frames: int
-) -> tuple[list[int], list[str]]:
-    if not candidates:
-        return [], []
-    if total_frames <= len(candidates):
-        raise ValueError(
-            "The audio is too short to retain at least one frame for every image."
-        )
-    adjusted: list[int] = []
-    notes: list[str] = []
-    for index, candidate in enumerate(candidates):
-        minimum = 1 if index == 0 else adjusted[-1] + 1
-        maximum = total_frames - (len(candidates) - index)
-        resolved = max(minimum, min(candidate, maximum))
-        if resolved != candidate:
-            notes.append(f"transition {index + 1}: frame {candidate} -> {resolved}")
-        adjusted.append(resolved)
-    return adjusted, notes
-
-
-def single_image_gap_boundaries(
-    activity: torch.Tensor,
-    total_frames: int,
-    transition_edge: str,
-    min_gap_duration: float,
-    resume_hold_duration: float,
-    max_visible_frames: int,
-) -> tuple[list[int], list[str]]:
-    """Choose sentence-gap seams while a single-image timeline exceeds capacity."""
-    boundaries: list[int] = []
-    notes: list[str] = []
-    start = 0
-    while total_frames - start > max_visible_frames:
-        target = start + max_visible_frames
-        minimum = min(target, start + H3_FPS)
-        aligned, details = align_activity_gap(
-            activity,
-            target,
-            H3_FPS,
-            transition_edge,
-            max(0.0, (target - minimum) / H3_FPS),
-            min_gap_duration,
-            resume_hold_duration,
-            minimum_frame=minimum,
-            maximum_frame=target,
-        )
-        seam = target if aligned is None else aligned
-        reason = "maximum visible span" if aligned is None else transition_edge
-        notes.append(
-            f"technical seam {len(boundaries) + 1}: frame {seam} "
-            f"({reason}); {details}."
-        )
-        boundaries.append(seam)
-        start = seam
-    return boundaries, notes
 
 
 def _task_prefix(
@@ -585,116 +497,6 @@ def technical_cut_prompt_for_task(
     if not 0 <= index < len(prompts):
         raise ValueError("technical_cut_prompt_index is outside the prompt list.")
     return prompts[index]
-
-
-def build_analysis_manifest(plan: dict[str, Any]) -> dict[str, Any]:
-    tasks = plan["tasks"]
-    manual_frames = manual_camera_cut_frames(plan)
-    transitions = []
-    for destination, frame in enumerate(plan["transition_frames"], start=1):
-        bridge_task = next(
-            (
-                task
-                for task in tasks
-                if task["endpoint_role"] == "destination"
-                and task["last_image_index"] == destination
-                and task["endpoint_output_frame"] == frame
-            ),
-            None,
-        )
-        transitions.append(
-            {
-                "frame": frame,
-                "from_image_index": destination - 1,
-                "to_image_index": destination,
-                "strategy": plan["segment_strategy"],
-                "permitted_destination_start_frame": (
-                    bridge_task["output_start_frame"] if bridge_task else frame
-                ),
-                "source_prompt_index": destination - 1,
-                "destination_prompt_index": destination,
-            }
-        )
-    return {
-        "kind": "MINIMAX_H3_SEGMENT_ANALYSIS",
-        "schema_version": 1,
-        "fps": plan["fps"],
-        "total_frames": plan["total_frames"],
-        "sample_rate": plan["sample_rate"],
-        "sample_count": plan["sample_count"],
-        "conditioning_family": plan["conditioning_family"],
-        "segment_strategy": plan["segment_strategy"],
-        "technical_seam_style": plan.get(
-            "technical_seam_style", "plain_reset"
-        ),
-        "planned_image_transitions": transitions,
-        "planned_camera_cuts": [
-            {"frame": frame, "image_index": 0}
-            for frame in manual_frames
-        ],
-        "task_seams": [
-            {
-                "frame": task["output_start_frame"],
-                "task_index": task["task_index"],
-                "seam_kind": (
-                    "image_transition"
-                    if task["starts_image_interval"]
-                    else "manual_camera_cut"
-                    if task["output_start_frame"] in manual_frames
-                    else "technical_split"
-                ),
-                "expected_image_owner": task["expected_image_owner"],
-                "technical_seam_style": (
-                    "intentional_camera_cut"
-                    if task_uses_intentional_camera_cut(plan, task)
-                    else "plain_reset"
-                )
-                if task["is_technical_seam"]
-                else None,
-                "technical_cut_prompt_index": (
-                    task.get("technical_cut_prompt_index")
-                    if task_uses_intentional_camera_cut(plan, task)
-                    else None
-                ),
-            }
-            for task in tasks[1:]
-        ],
-        "retained_ranges": [
-            {
-                "task_index": task["task_index"],
-                "start_frame": task["output_start_frame"],
-                "end_frame": task["output_end_frame"],
-                "expected_image_owner": task["expected_image_owner"],
-                "prompt_index": task["prompt_index"],
-            }
-            for task in tasks
-        ],
-        "prompt_owners": [
-            {"task_index": task["task_index"], "prompt_index": task["prompt_index"]}
-            for task in tasks
-        ],
-        "guide_positions": [
-            {
-                "task_index": task["task_index"],
-                "source_image_index": task["source_image_index"],
-                "start_guide_frame_index": task["start_guide_frame_index"],
-                "last_image_index": task["last_image_index"],
-                "endpoint_frame_index": task["endpoint_frame_index"],
-                "endpoint_role": task["endpoint_role"],
-            }
-            for task in tasks
-        ],
-        "expected_source_ownership": [
-            {
-                "start_frame": start,
-                "end_frame": end,
-                "image_index": index,
-            }
-            for index, (start, end) in enumerate(
-                pairwise([0, *plan["transition_frames"], plan["total_frames"]])
-            )
-        ],
-    }
 
 
 def _require_int(mapping: dict[str, Any], key: str) -> int:

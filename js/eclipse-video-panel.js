@@ -2,7 +2,7 @@
 import { app, api } from './comfy/index.js';
 import { ConfigurationPanel } from './eclipse-configuration-panel.js';
 import { button, element, ensurePanelStyle } from './eclipse-panel-controls.js';
-import { runActions } from './eclipse-panel-run.js';
+import { ReviewActions, scheduleReviewSync } from './eclipse-review-actions.js';
 import { numericInputValue } from './eclipse-linked-numbers.js';
 import { createVideoEditor } from './eclipse-video-playlist.js';
 import { validateVideoOverlay } from './eclipse-video-overlays.js';
@@ -47,7 +47,7 @@ export class VideoState {
                 ids.add(row.id); metadata += Number(row.use_metadata);
             }
             if (metadata > 1) throw Error('Select at most one metadata source.');
-        } else if (typeof c.stop !== 'boolean') throw Error('Stop must be enabled or disabled.');
+        } else if (typeof c.stop !== 'boolean') throw Error('Pause must be enabled or disabled.');
         this.editor = { barCollapsed: editor.barCollapsed === true, sizeOpen: editor.sizeOpen === true,
             blendOpen: editor.blendOpen === true, styleOpen: editor.styleOpen === true };
     }
@@ -75,6 +75,10 @@ class VideoForm {
             this.preview = attachVideoPreview(controller.node, { sourceType: 'temp' });
             this.preview.classList.add('en-review-preview-content'); this.preview.style.height = '';
             this.preview.setAttribute('aria-label', 'Video preview'); controller.node._eclipse_videoEl.setAttribute('aria-label', 'Preview video');
+            this.review = new ReviewActions(controller, packet => {
+                this.showVideo(packet.eclipse_video[0]);
+                this.render();
+            }, { kind: 'video' });
         }
     }
     get config() { return this.controller.state.config; }
@@ -112,41 +116,40 @@ class VideoForm {
     render() {
         const { root } = this.controller;
         this.controls.replaceChildren();
-        const bar = this.bar(this.controls);
         if (this.load) {
+            const bar = this.timingBar();
+            this.controls.append(bar);
             if (this.config.timing_mode === 'fixed' && !this.state.editor.barCollapsed) this.number(bar, 'fps', 'FPS', 1, 240, 0.1);
             this.sizeSection(this.controls);
             if (this.controller.spec.effect_defaults) this.effectSections(this.controls);
-        } else if (!this.sourceTimed()) {
-            const grid = element('div', 'en-panel-grid'); this.number(grid, 'fps', 'FPS', 1, 120, 0.1); this.controls.append(grid);
-        } else this.controls.append(element('div', 'en-panel-note', 'Source timing and dimensions are retained.'));
+        } else {
+            this.controls.append(this.review.bar(this.config.stop,
+                () => this.controller.edit(state => { state.config.stop = !state.config.stop; }), { play: true }));
+            if (this.sourceTimed()) this.controls.append(element('div', 'en-panel-note', 'Source timing and dimensions are retained.'));
+            else {
+                const grid = element('div', 'en-panel-grid'); this.number(grid, 'fps', 'FPS', 1, 120, 0.1); this.controls.append(grid);
+            }
+            // Updating review buttons must leave the playing video mounted.
+            if (root.contains(this.preview)) { this.controller.measure(); return; }
+        }
         const content = element('div', 'en-panel-content'); content.append(this.controls, this.load ? this.playlist.element : this.preview);
         if (this.load) content.prepend(this.buildProgress);
         root.replaceChildren(content); this.controller.measure();
     }
-    bar(parent) {
-        const collapsed = this.state.editor.barCollapsed, title = this.load ? 'Timing' : 'Mode';
+    timingBar() {
+        const collapsed = this.state.editor.barCollapsed, title = 'Timing';
         const bar = element('div', 'en-panel-bar en-panel-with-run'); bar.dataset.collapsed = String(collapsed);
         bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', title);
         const disclosure = button('', title, () => this.controller.edit(state => { state.editor.barCollapsed = !collapsed; }));
         disclosure.className = 'en-panel-disclosure'; disclosure.setAttribute('aria-expanded', String(!collapsed));
         disclosure.append(element('span', '', collapsed ? '▸' : '▾'), element('span', 'en-panel-bar-label', `${title}:`));
-        if (collapsed) disclosure.append(element('span', 'en-panel-summary', this.load ? this.config.timing_mode === 'source' ? 'Source' : 'Fixed FPS' : `Stop ${this.config.stop ? 'on' : 'off'}`));
+        if (collapsed) disclosure.append(element('span', 'en-panel-summary', this.config.timing_mode === 'source' ? 'Source' : 'Fixed FPS'));
         bar.append(disclosure);
-        if (!collapsed && this.load) for (const [key, title] of [['source', 'Source'], ['fixed', 'Fixed FPS']]) {
+        if (!collapsed) for (const [key, title] of [['source', 'Source'], ['fixed', 'Fixed FPS']]) {
             const choice = button(title, `${title} timing`, () => this.change(state => { state.config.timing_mode = key; }));
             choice.title = key === 'source' ? 'Retain every original frame duration, including mixed frame rates.' : 'Duplicate/drop frames onto the selected FPS grid.';
             choice.setAttribute('aria-pressed', String(this.config.timing_mode === key)); bar.append(choice);
         }
-        if (!this.load) {
-            const actions = runActions(this.controller, { stop: !collapsed });
-            if (!collapsed) actions.append(button('×', 'Stop current execution', async () => {
-                try { await api.interrupt(null); }
-                catch (error) { app.extensionManager.toast.add({ severity: 'error', summary: 'Could not stop execution', detail: error.message }); }
-            }));
-            bar.append(actions);
-        }
-        parent.append(bar);
         return bar;
     }
     sizeSection(parent) {
@@ -228,22 +231,27 @@ class VideoForm {
     }
     restore() {
         this.playlist?.restore();
-        if (!this.load) {
-            const result = this.controller.node.properties?.eclipseVideoPreviewResult;
-            if (result) setVideoPreviewSource(this.controller.node, result);
-        }
+        if (this.review && !this.review.active) this.showVideo(this.controller.node.properties?.eclipseVideoPreviewResult);
     }
     executed(output) {
         if (this.playlist) { this.playlist.executed(output); return; }
-        const result = output?.eclipse_video?.[0];
-        this.controller.node.properties ??= {}; this.controller.node.properties.eclipseVideoPreviewResult = result ?? null;
-        if (result) setVideoPreviewSource(this.controller.node, result);
-        else {
-            const video = this.controller.node._eclipse_videoEl; video.pause(); video.removeAttribute('src'); video.load(); video.style.display = 'none';
+        if (!this.review.active) this.showVideo(output?.eclipse_video?.[0]);
+    }
+    showVideo(result) {
+        const node = this.controller.node, video = node._eclipse_videoEl;
+        node.properties ??= {}; node.properties.eclipseVideoPreviewResult = result ?? null;
+        const previous = this.displayed;
+        this.displayed = result;
+        if (result) {
+            if (video.getAttribute('src') && previous?.filename === result.filename
+                && previous.subfolder === result.subfolder && previous.type === result.type) return;
+            setVideoPreviewSource(node, result);
+        } else if (video.hasAttribute('src')) {
+            video.pause(); video.removeAttribute('src'); video.load(); video.style.display = 'none';
         }
     }
     dispose() { this.playlist?.close(); }
-    destroy() { this.playlist?.destroy(); if (!this.load) stopVideoPreview(this.controller.node); }
+    destroy() { this.playlist?.destroy(); this.review?.dispose(); if (!this.load) stopVideoPreview(this.controller.node); }
 }
 
 class VideoPanel extends ConfigurationPanel {
@@ -276,9 +284,27 @@ class VideoPanel extends ConfigurationPanel {
     }
 }
 
+function installPreviewPlay() {
+    const queue = api.queuePrompt;
+    api.queuePrompt = function (number, prompt, ...args) {
+        const targets = args[0]?.partialExecutionTargets;
+        if (!Array.isArray(targets) || targets.length !== 1) return queue.apply(this, arguments);
+        const [id] = targets, node = prompt?.output?.[id];
+        if (node?.class_type !== IDS[1]) return queue.apply(this, arguments);
+        // Play ends at the preview. Keep its saved Pause setting and the
+        // approval for a full run separate from this execution-only input.
+        let config;
+        try { config = JSON.parse(node.inputs.configuration); } catch { return queue.apply(this, arguments); }
+        if (config?.stop !== true) return queue.apply(this, arguments);
+        const inputs = { ...node.inputs, configuration: JSON.stringify({ ...config, stop: false }) };
+        const output = { ...prompt.output, [id]: { ...node, inputs } };
+        return queue.call(this, number, { ...prompt, output }, ...args);
+    };
+}
+
 app.registerExtension({
     name: 'EclipseNova.VideoPanels',
-    setup() { ensurePanelStyle(); },
+    setup() { ensurePanelStyle(); installPreviewPlay(); },
     getCustomWidgets() {
         return Object.fromEntries(WIDGETS.map(type => [type, (node, name, inputData) => {
             const controller = new VideoPanel(node, name, inputData[1]); controllers.set(node, controller);
@@ -303,6 +329,7 @@ app.registerExtension({
                     if (method === 'onConfigure') { controller.restore(controller.value()); if (!controller.invalid) controller.form.restore(); }
                     else if (!controller.invalid) controller.form.render();
                     if (method === 'onConnectionsChange') controller.form.playlist?.settingsChanged();
+                    if (method === 'onGraphConfigured' && controller.form.review) scheduleReviewSync();
                     controller.bindHost();
                 }
                 return result;

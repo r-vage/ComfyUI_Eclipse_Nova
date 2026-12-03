@@ -117,29 +117,6 @@ def detect_scenes(video, longest_side=128, threshold=2.5, window_width=4,
     return ScenePlan(source, metadata, scenes)
 
 
-def limit_scene_cuts(plan, max_cuts_per_second=0.0):
-    """Apply the original minimum-spacing rule for saved Scene Cut Limit nodes."""
-    if not isinstance(plan, ScenePlan):
-        raise TypeError("Expected Scene Detector plan")
-    if (type(max_cuts_per_second) not in (int, float) or not math.isfinite(max_cuts_per_second)
-            or max_cuts_per_second < 0):
-        raise ValueError("Maximum cuts per second must be finite and nonnegative; zero is unlimited")
-    if max_cuts_per_second == 0:
-        return plan
-    spacing = 1 / Fraction(str(max_cuts_per_second))
-    times = plan.source.timing.timestamps
-    excluded = set()
-    previous_time = times[plan.scenes[0]["start_frame"]]
-    for scene in plan.scenes[1:]:
-        timestamp = times[scene["start_frame"]]
-        if timestamp - previous_time >= spacing:
-            previous_time = timestamp
-        else:
-            excluded.add(scene["start_frame"])
-    return _merge_scene_cuts(plan, excluded, {"max_cuts_per_second": max_cuts_per_second,
-                                              "minimum_spacing_seconds": float(spacing)})
-
-
 def limit_cuts_per_second(plan, cuts_per_second=-1):
     """Keep the first N detected cuts in each whole second of the source timeline."""
     if not isinstance(plan, ScenePlan):

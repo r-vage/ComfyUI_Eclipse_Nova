@@ -287,6 +287,18 @@ def _background_images(background):
             yield flatten_images(item)[0]
 
 
+def _footage_images(source):
+    from .video_timing import _rgb_array
+
+    frames = iter(source.frames())
+    try:
+        for pixels in frames:
+            yield Image.fromarray(_rgb_array(pixels))
+    finally:
+        if close := getattr(frames, "close", None):
+            close()
+
+
 def background_frames(background, size, color, fps, count):
     import comfy.model_management as mm
 
@@ -364,6 +376,7 @@ def render_video(
     audio,
     lines,
     *,
+    frame_count=None,
     font_file=None,
     font_size=80,
     width=720,
@@ -400,6 +413,9 @@ def render_video(
 ):
     import comfy.model_management as mm
 
+    from .video_stream import VideoFrameSource
+    from .video_timing import VideoTiming, encode_timed_video
+
     appearance = CaptionAppearance(caption_transparency, enable_glow, glow_intensity,
                                    glow_range, glow_blur, glow_inner_color, glow_outer_color)
     if mode not in ("whole-line", "active-word", *ANIMATED_MODES):
@@ -412,16 +428,10 @@ def render_video(
                                   and not any(word["start"] is not None for word in line["words"]) for line in lines):
             warnings.append("Lines without word timings stay whole even with Max words enabled.")
         lines = split_caption_lines(lines, line_max_words)
-    waveform, rate = audio_data(audio)
-    duration = waveform.shape[-1] / rate
-    if (
-        not math.isfinite(fps)
-        or fps <= 0
-        or width < 16
-        or height < 16
-        or width % 2
-        or height % 2
-    ):
+    waveform, rate = audio_data(audio) if audio is not None else (None, 0)
+    finished_footage = frame_count is not None
+    odd_size = bool(width % 2 or height % 2)
+    if not math.isfinite(fps) or fps <= 0 or min(width, height) < 16 or (odd_size and not finished_footage):
         raise ValueError(
             "Use a positive fps and even video dimensions of at least 16 pixels."
         )
@@ -464,7 +474,11 @@ def render_video(
                 margin_x=margin_x, margin_y=margin_y, seed=seed,
             )
             floating = FloatingOverlays(placements, layouts, fonts, colors, outline_width, appearance)
-    count = math.ceil(duration * fps)
+    if frame_count is None:
+        if waveform is None:
+            raise ValueError("Supply the frame count when rendering silent footage.")
+        frame_count = math.ceil(waveform.shape[-1] / rate * fps)
+    count = frame_count
     if mode == "active-word" and any(not x["words"] for x in lines):
         warnings.append("Lines without usable word timings remain visible without word highlighting.")
     mixed = {
@@ -479,41 +493,47 @@ def render_video(
         )
     fixed = FixedOverlays(lines, mode, mixed, size, font, font_size, position,
                           margin_x, margin_y, colors, outline_width, appearance)
+    overlay = rotating or floating or fixed
+
+    def composite(bg, timestamp):
+        frame = bg.convert("RGBA")
+        overlay.composite(frame, float(timestamp) + time_offset)
+        return frame.convert("RGB")
+
     os.makedirs(folder_paths.get_temp_directory(), exist_ok=True)
     fd, path = tempfile.mkstemp(
-        prefix="EclipseLyrics_", suffix=".mp4", dir=folder_paths.get_temp_directory()
+        prefix="EclipseLyrics_", suffix=".mov" if odd_size else ".mp4", dir=folder_paths.get_temp_directory()
     )
     os.close(fd)
-    backgrounds = background_frames(
-        background, size, colors[3], fps, count
-    )
+    native = isinstance(background, VideoFrameSource)
+    backgrounds = _footage_images(background) if native else background_frames(background, size, colors[3], fps, count)
     try:
+        if finished_footage:
+            timing = background.timing if native else VideoTiming.constant(count, fps)
+            frames = (composite(bg, t) for bg, t in zip(backgrounds, timing.timestamps, strict=True))
+            encode_timed_video(frames, timing, audio, path, width=width, height=height,
+                               crf=20, preset="veryfast", lossless=odd_size)
+            return TemporaryVideo.cached_output(path, preview_compatible=not odd_size), warnings
         with av.open(path, "w", options={"movflags": "+faststart"}) as output:
             video = output.add_stream(
                 "libx264", rate=Fraction(str(fps)).limit_denominator(10000)
             )
             video.width, video.height, video.pix_fmt = width, height, "yuv420p"
             video.options = {"crf": "20", "preset": "veryfast"}
-            sound = output.add_stream("aac", rate=rate)
-            sound.layout = "mono" if waveform.shape[0] == 1 else "stereo"
+            sound = None
+            if waveform is not None:
+                sound = output.add_stream("aac", rate=rate)
+                sound.layout = "mono" if waveform.shape[0] == 1 else "stereo"
             progress = make_comfy_progress(count + 1)
             terminal_progress = DebugProgress(_LOG_PREFIX, "Frames encoded", count)
             audio_cursor = 0
             for index, bg in enumerate(backgrounds):
                 mm.throw_exception_if_processing_interrupted()
-                t = index / fps + time_offset
-                frame = bg.convert("RGBA")
-                if rotating is not None:
-                    rotating.composite(frame, t)
-                elif floating is not None:
-                    floating.composite(frame, t)
-                else:
-                    fixed.composite(frame, t)
-                vf = av.VideoFrame.from_image(frame.convert("RGB"))
+                vf = av.VideoFrame.from_image(composite(bg, index / fps))
                 vf.pts = index
                 for packet in video.encode(vf):
                     output.mux(packet)
-                audio_end = min(waveform.shape[-1], round((index + 1) / fps * rate))
+                audio_end = min(waveform.shape[-1], round((index + 1) / fps * rate)) if sound is not None else 0
                 if audio_end > audio_cursor:
                     af = av.AudioFrame.from_ndarray(
                         waveform[:, audio_cursor:audio_end].contiguous().numpy(),
@@ -531,11 +551,11 @@ def render_video(
                 progress.update(1)
                 terminal_progress.update(index + 1)
             debug_event(_LOG_PREFIX, "Finalizing video and audio streams")
-            for stream in (video, sound):
+            for stream in output.streams:
                 for packet in stream.encode():
                     output.mux(packet)
         progress.update(1)
-        return TemporaryVideo(path), warnings
+        return TemporaryVideo.cached_output(path), warnings
     except BaseException:
         _remove(path)
         raise

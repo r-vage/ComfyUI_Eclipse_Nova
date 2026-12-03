@@ -1,8 +1,12 @@
 # Bounded pixel readers for native VIDEO objects. Timing never uses average FPS.
 
+import os
+import tempfile
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import chain
 
 import numpy as np
 import torch
@@ -18,6 +22,40 @@ from .video_loader import (
     scan_video,
 )
 from .video_timing import VideoTiming, check_media_interrupt, join_timing
+
+
+def encode_processed_video(media, source, frames, prefix):
+    """Write a stream of processed RGB tensors on the source's frame and audio clocks."""
+    import folder_paths
+
+    from .frame_timeline import raise_storage_error
+    from .video_helpers import TemporaryVideo
+    from .video_timing import encode_timed_video
+
+    directory = folder_paths.get_temp_directory()
+    path = None
+
+    def rgb8(frame):
+        return (frame * 255).round_().clamp_(0, 255).byte()
+
+    try:
+        with closing(frames):
+            first = rgb8(next(frames))
+            height, width = first.shape[-3:-1]
+            descriptor, path = tempfile.mkstemp(prefix=prefix, suffix=".mov", dir=directory)
+            os.close(descriptor)
+            encode_timed_video(chain((first,), map(rgb8, frames)), source.timing, source.audio(), path,
+                               width=width, height=height, preset="veryfast", lossless=True)
+        result = TemporaryVideo.cached_output(path, preview_compatible=False)
+        for key in ("eclipse_source_has_audio", "eclipse_source_clips", "eclipse_reference_lengths"):
+            if hasattr(media, key):
+                setattr(result, key, getattr(media, key))
+        return result
+    except BaseException as error:
+        if path is not None:
+            TemporaryVideo._remove(path)
+        raise_storage_error(error, directory)
+        raise
 
 
 @dataclass

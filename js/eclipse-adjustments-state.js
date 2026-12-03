@@ -11,9 +11,12 @@ const fieldsMatch = (value, keys) => value && !Array.isArray(value) && typeof va
 export class AdjustmentsState {
     constructor(raw, spec, editor = {}) {
         const config = typeof raw === 'string' ? JSON.parse(raw) : clone(raw);
+        if (spec.batch_size && config?.processing && typeof config.processing === 'object' && !Object.hasOwn(config.processing, 'batch_size')) {
+            config.processing.batch_size = spec.batch_size.default;
+        }
         if (!fieldsMatch(config, ['version', 'processing', ...Object.keys(spec.groups)]) || config.version !== 1
             || !fieldsMatch(config.processing, Object.keys(spec.processing))
-            || Object.values(config.processing).some(value => typeof value !== 'boolean')
+            || ['detail_enhance', 'per_frame', 'cpu_threads'].some(key => typeof config.processing[key] !== 'boolean')
             || Object.entries(spec.groups).some(([key, fields]) => !(spec.optional.includes(key) && config[key] === null)
                 && !fieldsMatch(config[key], Object.keys(fields)))) throw Error('Expected version 1 image adjustments configuration.');
         this.spec = spec; this.config = config; this.editor = clone(editor);

@@ -23,6 +23,7 @@ from .minimax_h3_segment_plan import PLAN_KIND, audio_shape, segment_reference_c
 from .video_part_prompts import apply_prompt_edits, source_key
 from .video_resume import (
     PartReplacement,
+    _copy_media,
     attach_saved_ending,
     plan_ranges,
     prepare_resume,
@@ -36,6 +37,7 @@ from .video_run import (
     run_revision,
 )
 from .video_scene_transitions import picture_context
+from .video_source_guidance import GuideMedia, capture_guide, is_guided
 from .wan_timeline import WAN_KIND
 
 CHECKPOINT = "checkpoint.json"
@@ -58,6 +60,8 @@ class RenderInputs:
     prompt_source_id: str = field(default_factory=lambda: uuid4().hex)
     replacement: PartReplacement | None = field(default=None, repr=False, compare=False)
     video_loader: dict | None = None
+    source_video: object = None
+    caption_review: str | None = None
 
     @property
     def fps(self):
@@ -70,7 +74,7 @@ def render_inputs(plan, width, height, **kwargs):
 
     if isinstance(plan, VideoTimeline):
         kwargs.update(images=plan.images, audio=plan.soundtrack, conditioning_audio=plan.guide,
-                      prompts=[scene.prompt for scene in plan.scenes], first_part_prompt="")
+                      prompts=[scene.prompt for scene in plan.scenes], first_part_prompt="", source_video=plan.source_video)
         plan = plan.plan
     kind, _, _ = plan_ranges(plan)
     if isinstance(plan, dict) and plan["kind"] == "WAN_LIPSYNC_PLAN" and "reviewed_prompts" not in plan:
@@ -82,7 +86,7 @@ def render_inputs(plan, width, height, **kwargs):
             kwargs["conditioning_audio"] = kwargs.get("audio")
     if any(type(v) is not int or v < 16 for v in (width, height)):
         raise ValueError("Render width and height must be integers of at least 16 pixels.")
-    if kind == "clips":
+    if isinstance(plan, H3ClipPlan):
         plan = prepare_reference_plan(plan, kwargs.get("reference_mode", "first_and_last"))
     data = RenderInputs(plan, width, height, **kwargs)
     if data.reference_mode not in REFERENCE_MODES:
@@ -94,7 +98,17 @@ def render_inputs(plan, width, height, **kwargs):
         and all(isinstance(item, str) for item in data.prompts)
     ):
         raise ValueError("Run prompts must be text or a list of text.")
-    if kind == "clips":
+    if is_guided(plan):
+        from .video_guided_conditioning import resolve_control_weights
+
+        if not isinstance(data.source_video, GuideMedia):
+            plan = {**plan, "settings": resolve_control_weights(plan["family"], plan["settings"])}
+        image_count = len(flatten_images(data.images))
+        if any(index is not None and (type(index) is not int or not 0 <= index < image_count)
+               for index in (part["image_index"] for part in plan["clips"])):
+            raise ValueError("A source-guided part refers to an unavailable target image.")
+        data = replace(data, plan=plan, source_video=capture_guide(data.source_video, plan, width, height))
+    elif kind == "clips":
         if not plan.soundtrack_only and data.reference_mode == "first_middle_first":
             reference_pair(data.images, data.reference_mode, 0)
         data = replace(data, audio=plan.audio)
@@ -130,7 +144,7 @@ def render_inputs(plan, width, height, **kwargs):
     return data
 
 
-def _delivery_context(audio, trim_start, plan, prompts, opening, loader):
+def _delivery_context(audio, trim_start, plan, prompts, opening, loader, caption_review=None):
     # Export the resolved first part, including a saved Part Prompt Editor override.
     # Caption and transition consumers share this delivery pipe with IO Generation Data.
     if isinstance(plan, H3ClipPlan):
@@ -146,6 +160,8 @@ def _delivery_context(audio, trim_start, plan, prompts, opening, loader):
         elif plan.get("kind") == PLAN_KIND and (tasks := plan.get("tasks")):
             first = segment_prompt(prompts, tasks[0]["prompt_index"], opening, plan, tasks[0])
     context = {"audio": audio, "trim_start": trim_start, **picture_context(metadata)}
+    if caption_review:
+        context["caption_review"] = caption_review
     if first:
         context["text_pos"] = first
     if loader and loader.get("model"):
@@ -155,7 +171,7 @@ def _delivery_context(audio, trim_start, plan, prompts, opening, loader):
 
 def caption_context(data):
     return _delivery_context(data.caption_audio, data.caption_start, data.plan, data.prompts, data.first_part_prompt,
-                             data.video_loader)
+                             data.video_loader, data.caption_review)
 
 
 def load_run_context(run_path, audio=None, *, include_report=False):
@@ -169,7 +185,7 @@ def load_run_context(run_path, audio=None, *, include_report=False):
     captions = _delivery_context(_load_audio(root, item) if item is not None else audio,
                                  value.get("caption_start", 0.0) if item is not None else 0.0,
                                  value.get("plan", {}), value.get("prompts", ""), value.get("first_part_prompt", ""),
-                                 loader)
+                                 loader, value.get("caption_review"))
     result = captions, checkpoint_family(value)
     return (*result, settings_text(root, manifest, value, loader=loader)) if include_report else result
 
@@ -194,7 +210,7 @@ def save_checkpoint(root, data, parent=None):
     plan = ({"clips": [asdict(clip) for clip in data.plan.clips], "total_frames": data.plan.total_frames,
              "audio_source": data.plan.audio_source, "report": data.plan.report,
              "soundtrack_only": data.plan.soundtrack_only, "source_metadata": data.plan.source_metadata}
-            if kind == "clips" else data.plan)
+            if isinstance(data.plan, H3ClipPlan) else data.plan)
     value = {"format": "eclipse_render_checkpoint", "version": 1, "kind": kind,
              "plan": plan, "fps": fps, "width": data.width, "height": data.height,
              "total_parts": len(ranges), "total_frames": sum(count for _, count in ranges),
@@ -203,8 +219,13 @@ def save_checkpoint(root, data, parent=None):
              "images": [], "audio": None, "conditioning_audio": None, "parent_run": parent,
              "caption_audio": None, "caption_start": data.caption_start}
     value["prompt_source_id"] = data.prompt_source_id
+    if data.caption_review:
+        value["caption_review"] = data.caption_review
     if data.video_loader is not None:
         value["video_loader"] = data.video_loader
+    if is_guided(plan):
+        value["motion_source"] = "motion.mp4"
+        _copy_media(data.source_video.path, root / value["motion_source"])
     for index, pixels in enumerate(flatten_images(data.images)):
         file = f"reference_{index:05d}.npy"
         _save_array(root / file, pixels.detach().to(device="cpu", dtype=torch.float32).numpy())
@@ -249,16 +270,19 @@ def load_checkpoint(run_path):
             raise ValueError("Invalid checkpoint reference image.")
         images.append(torch.from_numpy(array))
     plan = value["plan"]
-    if value["kind"] == "clips":
+    source_video = None
+    if is_guided(plan):
+        source_video = GuideMedia(_contained_file(root, value["motion_source"]))
+    elif value["kind"] == "clips":
         plan = H3ClipPlan(tuple(H3Clip(**item) for item in plan["clips"]), plan["total_frames"],
                           plan["audio_source"], audios["audio"], plan["report"],
                           soundtrack_only=plan.get("soundtrack_only", False),
                           source_metadata=plan.get("source_metadata"))
     elif value["kind"] != "frames":
         raise ValueError("Unsupported checkpoint render kind.")
-    data = render_inputs(plan, value["width"], value["height"], images=images or None, **audios,
+    data = render_inputs(plan, value["width"], value["height"], images=images or None, source_video=source_video, **audios,
                          prompt_source_id=source_key(value), video_loader=saved_loader(root, recorded, value),
-                         caption_start=value.get("caption_start", 0.0),
+                         caption_start=value.get("caption_start", 0.0), caption_review=value.get("caption_review"),
                          **{name: value[name] for name in ("prompts", "first_part_prompt", "reference_mode", "visual_condition_strength")})
     kind, fps, ranges = plan_ranges(data.plan)
     if (kind != recorded["kind"] or fps != recorded["fps"] or data.width != recorded["width"]
@@ -268,7 +292,15 @@ def load_checkpoint(run_path):
     return data
 
 
-def prepare_video_loop(storage, restart_part, previous=None, run_path=None, prompt_edits=None, loader_metadata=None, **inputs):
+def prepare_video_loop(storage, restart_part, previous=None, run_path=None, prompt_edits=None, loader_metadata=None,
+                       caption_review=None, **inputs):
+    if isinstance(caption_review, str) and not caption_review.strip():
+        caption_review = None
+    if caption_review is not None:
+        from .lyric_caption_pipe import read_caption_review
+
+        # Reject an incomplete imported review before creating a run or copying saved parts.
+        read_caption_review(caption_review)
     keep_following = storage.run_mode == UPDATE_PART_MODE
     if keep_following and storage.mode != "persistent":
         raise ValueError("Update selected run requires Disk and Keep in output.")
@@ -311,6 +343,8 @@ def prepare_video_loop(storage, restart_part, previous=None, run_path=None, prom
             report += f" FMF images 1 → 2 → 1; scene cuts at {', '.join(f'{start:g}s' for start in starts)}. Later scenes keep image 1."
     else:
         raise ValueError("Video Loop Start is for New, Resume or Update; route Load saved run directly to output.")
+    if caption_review is not None:
+        data = replace(data, caption_review=caption_review)
     if remaining and loader_metadata and any(loader_metadata):
         from .video_run_report import workflow_loader
         from .video_timeline import model_path

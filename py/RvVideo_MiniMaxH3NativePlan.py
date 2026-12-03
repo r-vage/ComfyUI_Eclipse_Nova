@@ -6,14 +6,13 @@ from ..core.image_helpers import flatten_images, unwrap_value
 from ..core.minimax_h3_native_plan import add_source_boundaries
 from ..core.scene_analysis import APPEARANCE_MODES, PLAN_TYPE
 
-_CATEGORY = CATEGORY.MAIN.value + CATEGORY.MINIMAX.value
 
-
-class RvVideo_H3ImageInputsV2(io.ComfyNode):
+class RvVideo_H3ImageInputs(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(
-            node_id="H3 Image Inputs_v2 [Eclipse Nova]", display_name="H3 Image Inputs_v2", category=_CATEGORY,
+            node_id="H3 Image Inputs_v2 [Eclipse Nova]", display_name="H3 Image Inputs",
+            category=CATEGORY.MAIN.value + CATEGORY.MINIMAX.value,
             is_input_list=True,
             inputs=[io.Boolean.Input("require_images", default=False,
                                      tooltip="Enable before image description to report missing images clearly."),
@@ -29,12 +28,12 @@ class RvVideo_H3ImageInputsV2(io.ComfyNode):
         return io.NodeOutput(frames, bool(frames), "exclude source appearance" if frames else "include source appearance")
 
 
-class RvVideo_SceneSourceBoundariesV2(io.ComfyNode):
+class RvVideo_SceneSourceBoundaries(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(
-            node_id="Scene Source Boundaries_v2 [Eclipse Nova]", display_name="Scene Source Boundaries_v2",
-            category=_CATEGORY,
+            node_id="Scene Source Boundaries_v2 [Eclipse Nova]", display_name="Scene Source Boundaries",
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_SCENE.value,
             description="Keep every loaded clip boundary even when scene detection or cut limiting merges similar clips. Connect after Scene Cuts per Second and before Scene Analysis Plan.",
             inputs=[io.Custom(PLAN_TYPE).Input("scene_plan"), io.Video.Input("video")],
             outputs=[io.Custom(PLAN_TYPE).Output("scene_plan")])

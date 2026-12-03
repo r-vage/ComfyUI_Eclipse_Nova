@@ -22,7 +22,7 @@ field to select every line. Double-click a number or seed to select its full val
 | Audio | Loop Align Silence; Loop Calculator (Audio); Transcribe Audio |
 | Video and timing | Video Frame Consistency; Upscale Video; Trim to Shortest; Loop Calculator; Keep Calculator; RIFE Multiplier |
 | Frame timelines | Decode and Append Timeline; Trim Frame Timeline |
-| WAN planning | WAN LipSync Timeline Planner; WAN LipSync Plan Step |
+| WAN conditioning | WAN LipSync Conditioning |
 | Text and annotations | Replace String; String from List; Indices to List; Shot Plan Slice; Markdown Note |
 | Paths and filenames | Add Folder; Add Filename Prefix |
 

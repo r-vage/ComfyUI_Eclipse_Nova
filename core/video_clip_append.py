@@ -31,25 +31,26 @@ class MemoryClipVideo(Input.Video):
     def get_audio(self):
         audio = self.soundtrack
         if audio is None:
-            provided = [a for _, a in self.chunks if a is not None]
-            if provided:
-                rate = int(provided[0]["sample_rate"])
-                channels = provided[0]["waveform"].shape[1]
-                parts = []
-                for images, part in self.chunks:
-                    count = round(len(images) / self.fps * rate)
-                    samples = torch.zeros(1, channels, count)
-                    if part is not None:
-                        if int(part["sample_rate"]) != rate or part["waveform"].shape[1] != channels:
-                            raise ValueError("Memory clips must use the same audio sample rate and channels.")
-                        end = min(count, part["waveform"].shape[-1])
-                        samples[..., :end] = part["waveform"][..., :end].detach().cpu()
-                    parts.append(samples)
-                audio = {"waveform": torch.cat(parts, dim=-1), "sample_rate": rate}
-        if audio is not None:
-            count = round(self.get_frame_count() / self.fps * audio["sample_rate"])
-            audio = {**audio, "waveform": audio["waveform"][..., :count]}
-        return audio
+            first = next((part for _, part in self.chunks if part is not None), None)
+            if first is None:
+                return None
+            rate, channels = int(first["sample_rate"]), first["waveform"].shape[1]
+            samples_per_frame = rate / self.get_frame_rate()
+            samples = round(self.get_frame_count() * samples_per_frame)
+            waveform = first["waveform"].new_zeros((1, channels, samples), device="cpu")
+            frame = start = 0
+            for images, part in self.chunks:
+                frame += len(images)
+                end = round(frame * samples_per_frame)
+                if part is not None:
+                    if int(part["sample_rate"]) != rate or part["waveform"].shape[1] != channels:
+                        raise ValueError("Memory clips must use the same audio sample rate and channels.")
+                    count = min(end - start, part["waveform"].shape[-1])
+                    waveform[..., start:start + count] = part["waveform"][..., :count].detach().cpu()
+                start = end
+            return {"waveform": waveform, "sample_rate": rate}
+        count = round(self.get_frame_count() * audio["sample_rate"] / self.get_frame_rate())
+        return {**audio, "waveform": audio["waveform"][..., :count]}
 
     def get_components(self):
         return VideoComponents(images=torch.cat([images for images, _ in self.chunks]),
@@ -94,8 +95,7 @@ def append_video_clip(images, keep_frames, fps, audio=None, previous=None, sound
         # A selected full soundtrack remains anchored at output time zero.
         rate = audio["sample_rate"]
         start = round(timing.durations[0] * crop_start * rate)
-        count = round(timing.duration * rate)
-        audio = {**audio, "waveform": audio["waveform"][..., start:start + count]}
+        audio = {**audio, "waveform": audio["waveform"][..., start:]}
     height, width = images.shape[1:3]
     if previous is not None and tuple(previous.get_dimensions()) != (width, height):
         raise ValueError("All clips must have the same dimensions.")
@@ -108,7 +108,12 @@ def append_video_clip(images, keep_frames, fps, audio=None, previous=None, sound
         raise ValueError("All clips must have the same FPS.")
     if mode == "memory":
         retained = images[:keep_frames].detach().to(device="cpu", copy=True).contiguous()
-        chunk_audio = None if audio is None else {**audio, "waveform": audio["waveform"].detach().cpu().clone()}
+        chunk_audio = None
+        if audio is not None:
+            first = previous.get_frame_count() if previous is not None else 0
+            samples_per_frame = timing.durations[0] * audio["sample_rate"]
+            count = round((first + keep_frames) * samples_per_frame) - round(first * samples_per_frame)
+            chunk_audio = {**audio, "waveform": audio["waveform"][..., :count].detach().to(device="cpu", copy=True)}
         chunks = previous.chunks if previous is not None else ()
         return MemoryClipVideo(chunks + ((retained, chunk_audio),), fps, soundtrack)
     if mode not in ("temporary", "persistent"):

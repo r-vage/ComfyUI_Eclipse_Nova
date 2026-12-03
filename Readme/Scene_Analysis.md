@@ -22,7 +22,7 @@ Use [Mode Bridge Set/Get and Mode Relay](Set_Get_Bridge.md) to control the live 
 
 Keep the global performance prompt and its Set node in a separate enabled group so muting either part-input group does not remove it. The manual group should contain only editable cut times, the first-part description and next-part descriptions. Selecting live analysis should route its outputs without overwriting this manual text.
 
-Enter the first part's framing and movement separately. For subsequent parts, use one description per non-empty line in String Multiline and connect its `string_list` to the planner's `technical_cut_instruction`. Timings are comma-separated seconds from the selected audio's start. Clear the times for no manual cuts; clear the part descriptions as well to use only the global performance prompt.
+Enter the opening description on `analysis_opening`. For later scenes, connect the `string_list` output from **String Multiline** to `scene_prompts` on **Video Timeline Planner**. Enter comma-separated seconds on `cut_times`. With a reference video, measure from the start of the selected footage. With a still-image timeline, measure from the start of the output.
 
 Pack each source's timings, next-part prompts and first-part prompt into one **Pipe 12CH Any**. Use Set/Get between groups, **Get All Active** to resolve enabled sources, and **Any Multi-Switch Lazy** to select one whole pipe. This keeps empty fields attached to their selected source: a reference with no cuts must not inherit old manual cuts. After selection, unpack the values and keep subsequent prompts as a list; if carried as multiline text, split it back into one item per part.
 
@@ -78,9 +78,7 @@ rerun live analysis to use newly detected transitions.
 
 Counting starts at the beginning of the trimmed video and resets at each whole second. For example, with a limit of **2**, detections at 0.10, 0.20, 0.80 and 1.00 seconds produce cuts at **0.10, 0.20 and 1.00**. A second with fewer detections keeps them all. The final partial second follows the same rule.
 
-Excluded cuts merge adjacent scenes. Their source frames remain available to the LM as discontinuities when a sampled window crosses them. Changing the limit reuses cached detection and reruns sampling for the new scene ranges. If you connect **Scene Source Boundaries_v2** downstream, it also restores joins between separate input clips, even at **0**.
-
-Older graphs that use **Scene Cut Limit** in the **Legacy** category retain their fractional minimum-spacing setting, including **0** for unlimited.
+Excluded cuts merge adjacent scenes. Their source frames remain available to the LM as discontinuities when a sampled window crosses them. Changing the limit reuses cached detection and reruns sampling for the new scene ranges. If you connect **Scene Source Boundaries** downstream, it also restores joins between separate input clips, even at **0**.
 
 Smart LM uses a separate **Longest side** in its **Image handling** section below Model. Start with **512 px** for faces and gestures, then review the descriptions. Zero keeps automatic model sizing; a positive value is bounded by the loader/model limits. Original IMAGE passthrough remains unchanged. Dynamic patch alignment can round dimensions down, and incompatible fixed/minimum processor sizes produce a clear error where their requirements are available. Remote backends still control their own final preprocessing.
 
@@ -147,7 +145,7 @@ Both tasks summarize distinct movements instead of producing one event per sampl
 
 ## H3 connections
 
-For N scenes, **Scene Analysis to H3** returns N−1 measured cut times, N−1 `next_part_prompts`, a global `main_prompt`, and a separate `first_part_prompt`. The next-part descriptions use the planner's existing `technical_cut_instruction` socket; each description is the prompt for the part beginning at that cut.
+For N scenes, **Scene Analysis to H3** returns N−1 measured cut times, N−1 `next_part_prompts`, a global `main_prompt`, and a separate `first_part_prompt`. Each later description belongs to the scene beginning at the corresponding cut.
 
 Choose **Exclude source appearance** in Scene Analysis to H3 for an image-conditioned lip-sync run. On every part, including the opening, the exporter removes recognized source mouth cues, hair and clothing from the saved scene paragraph. It keeps accompanying gestures, eye and brow changes, facial tension, head movement and framing. For example, “the right hand moves forward while the mouth opens wider” becomes “the right hand moves forward.”
 
@@ -155,33 +153,25 @@ Choose **Include source appearance** for a full T2V description or Scene JSON ca
 
 The global prompt applies throughout the video and can direct the subject to lip-sync to the supplied audio or preserve the selected reference. The exclusion applies to source-derived part text. Edits made after export in Prompt Review or the Part Prompt Editor go directly into the generation workflow.
 
-**MiniMax H3 Segmented Conditioning** combines the global prompt with the active part only. The first-part pose applies until the first planned cut, including any capacity splits inside that part. Later parts receive their own descriptions; the opening pose is absent from their encoded text. With no part descriptions connected, the global prompt works alone. Keep both `segment_plan` and `task_index` connected for part selection.
+**Video Timeline Generation Prompts** combines the global direction with each scene or H3 shot group. Connect the reviewed prompts through **Video Timeline I/O**. During lip-sync, connect `segment_plan` and `task_index` on **MiniMax H3 Segmented Conditioning** so each render receives its planned text.
 
-Measured cut positions, crop ranges and audio slices remain in the planner. The conditioner sends one continuous-shot description for each part; the final cuts are made when the retained parts are joined. It does not insert another timed shot change inside the hidden warmup. Source-image guides, hidden warmups, audio conditioning and the final source-audio mux are unchanged.
-
-The default FL2VA setup retains the exact reference image at global frame 0. If its hands are in a different position from the observed opening pose, text alone cannot make both positions true in that frame. The model may visibly reposition the hands during a short opening part. Use a matching initial image when exact frame 0 is required; an opening warmup would instead need a generated first visible frame. Later parts already have hidden warmups. Prompt wording does not guarantee identity, gesture accuracy, lip-sync or hand anatomy.
+With first-frame guidance and zero opening warmup, the first visible frame uses the reference pose. A positive opening warmup gives the subject time to move before the retained video starts. Keep the opening pose and reference consistent when a particular first frame matters.
 
 The exporter works on the scene paragraphs in their original order. If source detail cannot be separated from a recognized body action, the phrase is kept and flagged for editing. If filtering would leave a part empty, the exporter returns its original paragraph and identifies the scene in the report. Other unrecognized wording also remains editable. All-black selections keep their measured part and the paragraph `Black screen.`.
 
 Prompts are single paragraphs so the line-based prompt selector keeps each part together. Load an existing version-2 JSON with **Load Scene Analysis** and run **Scene Analysis to H3** to apply the filter without another LLM call. For grouped H3 lip-sync, the prompt builder carries recorded framing and camera movement into each shortened shot description. A saved angle or zoom can be reused immediately. An observation missing those details needs another analysis or a manual edit. A completed video run keeps its saved prompts until you explicitly edit them.
 
-Use **[Prompt Review](Prompt_Review.md)** between Scene Analysis to H3 and the
-planner to review generated text directly. Connect `first_part_prompt` to its
-`first_prompt` input and `next_part_prompts` to `prompts`; route its corresponding
-outputs onward. Pause defaults to off and passes the original text through.
-Enable Pause before queueing to edit the opening and later prompts together,
-then press Continue to use the edits in that same run. Keep one paragraph per
-scene when joining the list for a line-based H3 planner.
+To edit the assembled prompts before rendering, connect **Video Timeline Generation Prompts → Prompt Review → Video Timeline I/O**. Enable **Pause** before queueing and press **Continue** after editing. [Prompt Review](Prompt_Review.md)
 
 | Adapter output | Destination |
 | --- | --- |
-| `manual_transition_times` | MiniMax H3 Audio Timeline Planner → `manual_transition_times` |
-| `next_part_prompts` | MiniMax H3 Audio Timeline Planner → `technical_cut_instruction` |
-| `main_prompt` | Both base and extension MiniMax H3 Segmented Conditioning → `prompts` |
-| `first_part_prompt` | Both base and extension MiniMax H3 Segmented Conditioning → `first_part_prompt` |
+| `manual_transition_times` | Video Timeline Planner → `cut_times` |
+| `next_part_prompts` | Video Timeline Planner → `scene_prompts` |
+| `main_prompt` | Video Timeline Planner → `global_prompt` |
+| `first_part_prompt` | Video Timeline Planner → `analysis_opening` |
 | `report` | Show Any or another text preview for counts and review warnings |
 
-For one appearance reference, use the same source audio/trim and choose original-image resets at manual cuts. For multiple references, connect the measured times to switch images at the matching boundaries. New plans pair image 1 with the first description, image 2 with the first next-part description, and so on. If more images are supplied than scenes, the remaining image changes are spaced evenly after the last measured cut and retain the last description unless additional descriptions are supplied. Extra render splits within an image's interval keep its description. Without measured or manual times, images are distributed evenly. If the analysis has only one scene, its description is shared across all image intervals.
+Use the same reference trim for analysis and generation. Choose how images follow the measured cuts in Video Timeline Planner. A technical split inside a scene keeps its prompt. [Image assignment and timing](Video_Timeline.md)
 
 The selected task controls what the model observes. The exporter applies the selected appearance policy to the available text. It checks cut positions against the H3 24 FPS timeline. Load Scene Analysis can reuse saved boundaries and observations without running detection or the LLM.
 

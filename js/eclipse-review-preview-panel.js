@@ -3,6 +3,7 @@ import { app } from './comfy/index.js';
 import { ConfigurationPanel } from './eclipse-configuration-panel.js';
 import { element, button, ensurePanelStyle } from './eclipse-panel-controls.js';
 import { runActions } from './eclipse-panel-run.js';
+import { ReviewActions, scheduleReviewSync } from './eclipse-review-actions.js';
 import { createDOMTextController, DOM_TEXT_PREVIEW_NAME } from './eclipse-dom-text.js';
 import { createDOMPreview, feedDOMPreview } from './eclipse-dom-preview.js';
 import { publishSubgraphDOMPreview, registerSubgraphDOMPreviewProvider } from './eclipse-subgraph-dom-previews.js';
@@ -45,6 +46,11 @@ class PreviewForm {
             this.text.textarea.style.color = 'var(--en-text)';
             this.text.textarea.style.minHeight = '0';
             node._eclipseDomText = this.text;
+            this.review = new ReviewActions(controller, packet => {
+                this.text.setValue(packet.text);
+                publishSubgraphDOMPreview(node, DOM_TEXT_PREVIEW_NAME, packet.text);
+                this.render();
+            });
             registerSubgraphDOMPreviewProvider(node, {
                 name: DOM_TEXT_PREVIEW_NAME, kind: 'text', label: 'Text preview',
                 createProjection(host, projection) {
@@ -56,10 +62,8 @@ class PreviewForm {
         }
         this.preview.classList.add('en-review-preview-content');
     }
-    render() {
-        const { root, state } = this.controller;
-        const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
-        const content = element('div', 'en-panel-content'), bar = element('div', 'en-panel-bar en-panel-with-run');
+    imageModeBar() {
+        const { state } = this.controller, bar = element('div', 'en-panel-bar en-panel-with-run');
         const collapsed = state.editor.collapsed;
         bar.dataset.collapsed = String(collapsed); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Mode');
         const disclosure = button('', 'Mode', () => this.controller.edit(state => { state.editor.collapsed = !collapsed; }));
@@ -68,11 +72,20 @@ class PreviewForm {
         if (collapsed) disclosure.append(element('span', 'en-panel-summary', state.config.stop ? 'Stop' : 'Stop off'));
         bar.append(disclosure);
         bar.append(runActions(this.controller, { stop: !collapsed }));
+        return bar;
+    }
+    render() {
+        const { root, state } = this.controller;
+        const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
+        const content = element('div', 'en-panel-content');
+        const bar = this.review
+            ? this.review.bar(state.config.stop, () => this.controller.edit(s => { s.config.stop = !s.config.stop; }), { play: true })
+            : this.imageModeBar();
         content.append(bar, this.preview); root.replaceChildren(content);
         if (focused) [...root.querySelectorAll('[aria-label]')].find(item => item.getAttribute('aria-label') === focused)?.focus({ preventScroll: true });
     }
     executed(output) {
-        if (this.text && output?.text) this.text.setValue(output.text);
+        if (this.text && output?.text && !this.review.active) this.text.setValue(output.text);
         if (this.image && output?.images) feedDOMPreview(this.controller.node, output, { publish: false });
     }
     clearText() {
@@ -81,7 +94,7 @@ class PreviewForm {
     }
     dispose() {} // Restoring configuration must retain the current preview.
     destroy() {
-        this.text?.dispose(); this.image?.dispose();
+        this.review?.dispose(); this.text?.dispose(); this.image?.dispose();
         if (this.controller.node._eclipseDomText === this.text) delete this.controller.node._eclipseDomText;
     }
 }
@@ -122,6 +135,13 @@ app.registerExtension({
         nodeType.prototype.onAdded = function (...args) {
             const result = added?.apply(this, args); controllers.get(this)?.bindHost(); return result;
         };
+        if (data.name === NODE_IDS[0]) {
+            const configured = nodeType.prototype.onGraphConfigured;
+            nodeType.prototype.onGraphConfigured = function (...args) {
+                const result = configured?.apply(this, args);
+                scheduleReviewSync(); return result;
+            };
+        }
         nodeType.prototype.onExecuted = function (output) {
             const controller = controllers.get(this);
             if (controller?.spec.kind !== 'image') {

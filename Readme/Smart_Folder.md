@@ -50,11 +50,7 @@ Video always includes frame rate. Additional Include buttons enable:
 | **Loop** | Loop count and overlap. Enables Context and prevents disabling it while Loop is active. |
 | **Duration** | Duration metadata in seconds, from 0 to 180, or `-1` to request the available reference duration in Video Timeline Duration. |
 
-Duration defaults to **15 seconds** and supports **0**. Zero is passed unchanged
-through the PIPE and **Pipe Out Smart Folder**; the consuming node decides what
-it means. In the native H3 prompt planner, **0 preserves loaded reference-video
-timing**, while image/text-only clips require a positive duration. Keep the
-existing duration connection when using this option.
+Duration defaults to **15 seconds**. **Pipe Out Smart Folder** passes the value through, including zero. For source-led timing, choose **Source clip lengths** in **Video Timeline Duration**. A seconds-based reference trim uses a positive duration or `-1` for the whole reference.
 
 With VHS, Context and a positive Loop count, the effective frame load cap is `Context length × Loop count`; the manual cap is retained but disabled. With VHS and Context, effective skipped frames are `Skip first frames + Context length × Skip contexts`. The collapsed Frame loading summary shows these effective values.
 

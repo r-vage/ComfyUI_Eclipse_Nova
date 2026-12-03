@@ -181,14 +181,13 @@ class VideoPreview:
     def __init__(self, hidden):
         self.hidden = hidden
 
-    def execute(self, images, fps: float = 16.0, audio: dict | None = None, stop_review=False, *, transition_plan=None):
+    def execute(self, images, fps: float = 16.0, audio: dict | None = None, *, transition_plan=None):
         fps = unwrap_value(fps, 16.0)
         audio = unwrap_value(audio, None)
         source = unwrap_value(images, None)
         timeline = timeline_input(images)
         video = source if isinstance(source, Input.Video) else None
         node_id = getattr(self.hidden, "unique_id", None)
-        stop_review = unwrap_value(stop_review, False)
         if transition_plan is not None and (video is not None or timeline is not None):
             from .video_scene_transitions import picture_context
             from .video_transitions import render_scene_transitions
@@ -208,9 +207,6 @@ class VideoPreview:
                 descriptor["filename"] = _PreviewFilename(descriptor["filename"])
                 record_artifacts(descriptor["filename"], (preview.get_stream_source(),))
             _keep_preview(source, node_id, preview if preview is not source else None)
-            if stop_review:
-                import nodes
-                nodes.interrupt_processing()
             return io.NodeOutput([source], ui={"eclipse_video": [descriptor]})
 
         if images is None:
@@ -273,8 +269,10 @@ class VideoPreview:
 
         if timeline is not None:
             _keep_preview(source, node_id, None)
+        preview_filename = _PreviewFilename(file)
+        record_artifacts(preview_filename, (out_path,))
         result = {
-            "filename": file,
+            "filename": preview_filename,
             "subfolder": subfolder,
             "type": "temp",
             "format": "video/mp4",
@@ -282,7 +280,4 @@ class VideoPreview:
         }
         # Custom ui key — frontend skips native fixed-size preview; the JS
         # extension renders a resizable DOM <video> instead.
-        if stop_review:
-            import nodes
-            nodes.interrupt_processing()
         return io.NodeOutput(images_out, ui={"eclipse_video": [result]})

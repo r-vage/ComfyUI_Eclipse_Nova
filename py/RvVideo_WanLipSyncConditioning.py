@@ -14,7 +14,7 @@ class RvVideo_WanLipSyncConditioning(OperationPanel, io.ComfyNode):
         return io.Schema(
             node_id="WAN LipSync Conditioning [Eclipse Nova]",
             display_name="WAN LipSync Conditioning",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_WAN.value,
             description="Native InfiniteTalk with an explicit audio start frame. Accepts only the small motion tail from Plan Step; no accumulated image batch is needed in memory. Pair with its audio_start output at 25 FPS.",
             inputs=[
                 io.Model.Input("model"), io.ModelPatch.Input("model_patch"),

@@ -2,7 +2,7 @@
 
 Both nodes are in **🌒 Eclipse Nova / Primitives** and work in classic canvas and Nodes 2.0.
 
-**Seed** has one seed control and output. **Dual Seed_v2** has two independent controls and integer outputs: **Image** and **Prompt**. Connect Image to your sampler and Prompt to the prompt generator's seed input. The existing Seed node remains available.
+**Seed** has one seed control and output. **Dual Seed** has two independent controls and integer outputs: **Image** and **Prompt**. Connect Image to your sampler and Prompt to the prompt generator's seed input. The existing Seed node remains available.
 
 The shared **64-bit** toggle defaults to enabled. Turning it off selects unsigned 32-bit values for both Dual Seed controls, retaining the lower 32 bits of each value. Values are stored as decimal strings so full 64-bit precision survives editing and workflow saves.
 

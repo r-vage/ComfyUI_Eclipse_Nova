@@ -1,6 +1,6 @@
 # Video Timeline
 
-Open `Unified_Video_Timeline_Nova.4.json` in ComfyUI to follow this guide. The workflow has a separate Civitai page. [Workflow release page](https://civitai.red/models/3061803/lipsync-minimax-h3-wan-infinitetalk-h3-native-tfl2va-ref2va)
+Open `Unified_Video_Timeline_Nova.5.json` in ComfyUI to follow this guide. The workflow has a separate Civitai page. [Workflow release page](https://civitai.red/models/3061803/lipsync-minimax-h3-wan-infinitetalk-h3-native-tfl2va-ref2va)
 
 Choose the render path in **Video Timeline Planner** and the duration mode in **Video Timeline Duration**. The planner report gives the retained frame count, duration and number of render parts before sampling.
 
@@ -8,9 +8,57 @@ Choose the render path in **Video Timeline Planner** and the duration mode in **
 | --- | --- |
 | Native H3 | 24 FPS. Supports text only, first-frame, first-and-last and active-reference guidance. H3 can generate its own audio. |
 | H3 lip-sync | 24 FPS. Uses a reference image and vocal guide. First-and-last bridges into the next scene. Active reference reuses the current image on a capacity split. |
-| WAN InfiniteTalk | 25 FPS. The first loop task renders the opening. Each extension uses the preceding motion frames and the corresponding position in the vocal track. The default context is 81 frames and the overlap is 9. |
+| WAN InfiniteTalk | 25 FPS. The first loop task renders the opening. Each extension uses the preceding motion frames and the corresponding position in the vocal track. The default context is 81 frames and the overlap is 9. An early cut keeps its timing. WAN uses a shorter motion history until the selected overlap is available. |
+| H3 video to video | 24 FPS. Ref2VA accepts motion outlines for a new subject or full-color footage for source edits. An optional target image supplies appearance. Depth, Pose and Canny edges use a compatible H3 Fun ControlNet Union patch. |
+| LTX Union Control | 25 FPS. Use a matching LTX audio/video model, both VAEs and the Union Control ref0.5 LoRA. Text can describe the target, or an assigned picture can anchor the first frame of a shot. |
+| WAN VACE | 16 FPS. Use a VACE model and the WAN VAE. Pose, depth or edges guide the scene, with an optional target image or a text direction. |
+| WAN SCAIL Preview | 24 FPS. A SCAIL Preview model animates a target character image with 3D pose from the source. |
 
 Select the preset yourself on **Shared video model loader**. The usual choices are `MiniMaxH3_TFL2VA` for Native H3, `MiniMaxH3_LipSync` for H3 lip-sync and `Wan_Lipsync` for WAN InfiniteTalk. For an existing run, use **Preview run report** to look up the preset you used. To change optional H3 LoRAs, use **H3 LoRA stack**. WAN has its own InfiniteTalk patch and speech encoder. MiniMax Music 3 and YuE2 each keep a loader in their music group.
+
+## Use footage as a motion guide
+
+Enable **Reference video**, load the driving clip or playlist, choose one of the four video-to-video models and select its weights on the shared loader. **Source clip lengths** follows the loaded footage. **Per source clip** keeps the assigned target image through cuts within that clip. Leave **Global direction** and the scene directions blank for an image-only target. For a text-only target, disable **Images** and describe the result in **Global direction**. SCAIL requires a character image. Smart LM is optional.
+
+For H3, **Automatic** sends moving outlines to Ref2VA when the planner has a target picture or visual direction. **Reference footage** sends the original color video for full-color edits. Automatic also uses it when the planner has no visual target. Both modes use Ref2VA directly.
+
+With a target picture, the generated prompt asks H3 to preserve the subject’s identity, including facial features, hair, proportions and clothing. It also assigns the background to `<Picture 1>`, keeping the location’s layout, colors and lighting consistent as the camera moves. Each timed shot places `<Subject 1>` in that setting and takes the performance, framing and camera timing from `<Video 1>`. Start a **New run** to use a changed guide and see the generated text in **Prompt Review**. Resume and Update start from the recorded guide and prompts.
+
+Open **Video Source Guidance → Edit H3 prompt template** to edit the wording shared by new H3 video-to-video runs. Under **Prompt section**, choose **Summary** for the overall direction, **Reference retention** for identity and background, or **Shot instructions** for the action repeated at each planned shot. The other sections control the reference definitions and picture instructions for ControlNet. The planner selects the text for the connected picture, video and audio and inserts the shot timings. **Save** writes `prompts/h3_video_source.json`. **Restore default** loads the shipped wording into the editor and **Save** applies it. Use **Part Prompt Editor** for an individual part of a saved run.
+
+For LTX and VACE, **Automatic** uses Canny edges. For SCAIL, it uses 3D pose. **Prepared control video** reads an already annotated video from the same reference input. **Strength** controls the model's structural adapter.
+
+To adjust and preview a motion guide, enable **Motion guide preprocessor** in **START HERE**. **Video AIO Preprocessor** reads the loaded video or playlist in frame batches and shows the settings of the selected image preprocessor. The list includes ComfyUI **Canny** and the available processors from **AIO Aux Preprocessor**. **CannyEdgePreprocessor** uses integer thresholds from 0 to 255. ComfyUI **Canny** uses fractional thresholds. Lower **frames_per_batch** to reduce working memory. The preview keeps the source timing and audio. Enable **Pause** on **Preview motion guide** to review it before sampling.
+
+The group sends its previewed video to the optional **prepared_video** input on **Video Source Guidance**. The planner still reads the original footage for duration, playlist joins and scene detection. With the group muted, guidance computes the selected guide from that footage. A new run saves the guide with its processor settings. Resume and part replacement reuse those saved frames.
+
+For patch-free H3 depth guidance, choose **DepthAnythingV2Preprocessor** in the group and **Automatic** or **Motion outlines** on **Video Source Guidance**. Depth Anything uses its own estimator weights to build the map. H3 receives that map directly as a Ref2VA visual reference. Choosing **Depth** on **Video Source Guidance** instead uses the H3 Fun ControlNet Union patch, including when a prepared depth video is connected. For SCAIL, supply a compatible 3D pose video.
+
+**Cut mode** in **Video Source Guidance** applies when the planner’s **Cut times** field is empty. Supplied cut times take priority. **Part seconds** sets the longest visible interval per render. H3 capacity, **Max group duration** in H3 **Group timed shots**, and WAN context can shorten it.
+
+| Cut mode | How the planner selects boundaries |
+| --- | --- |
+| None | Keeps playlist joins and uses the existing prompt and render limits. |
+| Auto Detection | Keeps detected source cuts and playlist joins. |
+| Cuts per second | Keeps up to **Number of cuts** detections in each second of source footage, earliest first. Zero keeps playlist joins. |
+| Equal cuts per clip | Fits the fewest parts within the active limits for each retained source clip. Each playlist join starts a new part. |
+| Equal cuts per overall length | Fits the fewest parts over the entire retained output. A part can span a playlist join. With **Per source clip**, its starting clip supplies the target image and any per-clip direction. |
+
+Both equal modes calculate the count automatically. At 24 FPS, a 23-second clip with a 10-second limit gives three 184-frame parts. When the duration does not divide exactly, the parts in each balanced range differ by at most one frame. Each part gets a prompt to review.
+
+For H3 video to video, **Opening warmup** sets the hidden seconds before the first part. **Warmup** sets them for each later part. Within the same shot, H3 receives the preceding source motion, its matching conditioning audio and up to 22 frames from the preceding render. At the opening, a source cut or a target picture change, the hidden lead-in holds the incoming source pose with silence on the conditioning track. The original picture still supplies identity and setting. Append crops the hidden pictures and generated sound together. Start a **New run** to apply warmup to footage planned with an earlier version.
+
+Warmup uses space within **H3 capacity**. **Part seconds** and **Max group duration** limit the visible interval. For example, 569 frames at 24 FPS with a 10-second limit, capacity 362 and one second of later warmup keep 190, 189 and 190 frames. H3 samples 226 frames for each later part. To reserve picture effects such as Ghost Zoom for real source or target changes, set **Picture placement** to **Source changes only** on **Video Transition to Next**.
+
+A technical split inside an LTX shot uses the last rendered frame as its next starting image. On disk, a run stores its timed visual guide in `motion.mp4` for resume and replacement.
+
+**Audio mode** in **Video Source Guidance** uses the existing **Conditioning track** and **Final soundtrack** selectors.
+
+- **Final soundtrack** is the default for all four video-to-video models. The selected recording plays with the rendered pictures. Choosing **None** keeps native H3/LTX sound or gives a silent WAN render.
+- **Guide with conditioning track** sends the matching excerpt to H3 or LTX during sampling. Use the clip audio, a loaded file, generated music, or isolated vocals. A short guide is padded with silence. H3 refers to the excerpt as `<Audio 1>` in its generated shot prompts. **Final soundtrack** can carry a different mix, for example isolated vocals for guidance and the full song for playback.
+- **Generate model audio** lets H3/LTX create and keep their own sound even when a final recording is selected. **Duration track** still sets the length in **Audio track length** mode. WAN VACE and SCAIL use **Final soundtrack**.
+
+Start a **New run** to change the audio mode. Resume and part replacement use the mode and conditioning recording saved with that run.
 
 ## Reference images at scene cuts
 
@@ -27,7 +75,7 @@ The cut-based choices use the existing scene boundaries. A source video with no 
 
 With one shot per still, an empty cut list and **Audio track length**, the planner gives each image an equal share of the song. **Automatic shot timing** sets when the next shot starts. **Even spacing** keeps the original targets. **Activity resumes** holds the outgoing image through a nearby quiet gap and switches on the first video frame at or after sustained sound returns. **Silence starts** switches at the beginning of the gap. **Quiet-gap search (s)** defaults to 1.5 seconds on each side of a target. The selected edge must fall within this window. A qualifying gap needs 0.5 seconds of low activity followed by 0.2 seconds of sustained activity. For **Silence starts**, that return can occur later in the track. If no gap qualifies, the switch stays at its original frame. Manual cuts and reference-video timing take priority.
 
-Connect an aligned vocal stem to the planner’s optional **Activity audio** to time shots to pauses in singing. In Nova.4, enable **LS vocal isolation** to supply that stem. **Conditioning track** and **Final soundtrack** can both keep the full mix. When the activity input is empty, the two lip-sync paths use **Conditioning track**. Native H3 uses its final soundtrack, falling back to **Duration track**. The planner and saved-run reports list the resolved switch times and how many matched a gap.
+Connect an aligned vocal stem to the planner’s optional **Activity audio** to time shots to pauses in singing. Enable **LS vocal isolation** to supply that stem. **Conditioning track** and **Final soundtrack** can both keep the full mix. When the activity input is empty, the two lip-sync paths use **Conditioning track**. Native H3 uses its final soundtrack, falling back to **Duration track**. The planner and saved-run reports list the resolved switch times and how many matched a gap.
 
 Choose **First frame** to start each scene with its assigned picture. For either H3 path, **First and last** with **Cycle at scene cuts** guides successive scenes from 1→2, 2→3, 3→1 and repeats, including the final scene. **In order at scene cuts** gives 1→2, 2→3, then 3→3. Equal-time guidance targets the next scene's assigned picture and holds the final picture at the end. WAN InfiniteTalk takes one reference per scene. The planner report and **Preview run report** show the picture numbers in scene order. Use **New run** to apply a different assignment to a completed video.
 
@@ -76,7 +124,7 @@ After planning, **Optional Smart LM · describe each scene** can expand each sel
 
 Enter the shared instruction in **Global direction for every scene**. For a Native H3 story prompt beginning with `integrated_multimodal_description: [Shot 1]`, **Apply global direction to every scene** keeps that opening and places the global direction immediately before the action. A single shot written in plain prose stays in prose. Soundscape and music follow the visuals. When a prompt contains several shots, the global direction opens the first shot and later shots retain their cues. For H3 lip-sync, singing and lip-sync directions belong in the visual description and `overall_soundscape` starts at `N/A` because the run uses the supplied audio.
 
-On **Video Timeline Generation Prompts**, connect an optional **sound_description** for Native H3. Plain text describes the soundscape. To set ambience and score independently, enter `overall_soundscape:` and `non_diegetic_music:` on separate lines. Each filled field replaces the matching scene or writer field. A blank input keeps the scene audio, and an explicit `N/A` clears that section. The final prompt puts visual directions first, then soundscape, then music. Review and saved-run editing use that assembled text. To hear H3's generated audio, select **None** for the final soundtrack.
+On **Video Timeline Generation Prompts**, connect an optional **sound_description** for Native H3 or H3 video to video. Plain text describes the soundscape. To set ambience and score independently, enter `overall_soundscape:` and `non_diegetic_music:` on separate lines. Each filled field replaces the matching scene or writer field. A blank input keeps the scene audio, and an explicit `N/A` clears that section. The final prompt puts visual directions first, then soundscape, then music. Review and saved-run editing use that assembled text. To hear newly generated sound, select **None** for the final soundtrack in Native H3, or **Generate model audio** on **Video Source Guidance** in H3 video to video.
 
 **H3 shot mode** on **Video Timeline Planner** controls how Native H3 and H3 lip-sync render those directions.
 
@@ -108,17 +156,36 @@ The planner and saved-run reports list the resolved transitions. Preview and exp
 
 ## Lyric captions
 
-Use **Lyric transcript and corrections** to transcribe the recording, isolate vocals or enter wording and full-song timing corrections. Both lyric groups can use those inputs. Each has its own switch and appearance controls.
+In **START HERE**, enable **Review lyrics on black** to review the recording before video sampling. The **Lyrics · corrections, render and black preview** group holds the caption settings, optional vocals, manual corrections and preview.
 
-- In **Black lyric timing test**, enable **Timing preview** and press **Play** on **Preview black lyric test**. It plays the captions over black for the selected recording or saved excerpt. You can adjust the corrections and replay this node on its own.
-- In **Final lyric overlay**, enable **Final lyric overlay** to caption the generated, loaded or upscaled footage on export. The black preview can stay off.
+- Press **Play** on **Preview on black before video generation** to run the test on its own. Copy the displayed words or full-song timing into the corresponding correction field, enable **Manual corrections**, and replay it. Each test saves the reviewed values in the output folder under `lyric_reviews/`.
+- Enable **Final lyric overlay** to apply that review to the assembled footage at its render dimensions. A persistent run restores its review from the checkpoint. To use a separately exported review, paste it into **Import caption review JSON** and enable **Use exported review JSON**. Both options work with the black test off.
+
+Unified Nova.5 applies **Final lyric overlay → Video adjustments → Upscale → Save Video Data**. Each finishing group has its own switch in **START HERE**. The font and outline use the same pixel sizes as the black test at the same canvas dimensions. If **Scale** in Video adjustments or **Upscale** resizes the picture, the lettering scales with it. When adjustments already produce your delivery size, leave **Upscale** off. **Save Video Data** previews the final result.
 
 ## Saved runs
 
 Select **Disk** and **Keep in output** to reopen a run after restarting ComfyUI. **Parts per queue** limits how many new parts are rendered per submission. **Stop after current part** saves the completed part.
 
+Set **Render seed · change before queueing** for every video path, including WAN InfiniteTalk. With **Increment Seed by part** enabled, part 1 uses the base seed, part 2 uses the base plus one, and a resumed or replaced part uses its original part number. Turn it off to use the base for every part.
+
 Click **Refresh runs** in **Load Video Run**, choose the run or a backup, then click **Preview run report**. The report shows the saved video task, loader preset and model filename before you queue anything. New persistent runs record the selection when queued. Older runs use their archived workflow and prompt when available. Missing details appear as **Not recorded**. Choose the preset on **Shared video model loader** before resuming or regenerating a part. Select **Resume saved run** to continue from the next part, or set **Restart part** to regenerate from a specific 1-based part number.
 
 On **New run**, **Part Prompt Editor** clears the previous run and follows the current render part once the plan is ready. **Reset editor** clears the displayed prompts and pending edits.
 
-For a one-part change, choose **Update selected run** and the part number. Read the saved prompts in **Part Prompt Editor**, enable the edit and queue. The other parts keep their saved media. **Load Video Run → Backup** opens the version from before the update. The original three workflows continue to use their serialized Nova node IDs. Their superseded planners and helpers appear under **🌒 Eclipse Nova / Legacy**.
+For a one-part change, choose **Update selected run** and the part number. Read the saved prompts in **Part Prompt Editor**, enable the edit and queue. The other parts keep their saved media. **Load Video Run → Backup** opens the version from before the update.
+
+## Updating older workflows
+
+Unified Video Timeline Nova.5 already uses the surviving node IDs. Older copies that contain a retired ID show a missing node. Open Nova.5 alongside the older graph to match the connections.
+
+| Missing node in an older workflow | How to update it |
+| --- | --- |
+| Append Video Clip | Use **Append Video Clip**, serialized as `Append Video Clip_v2 [Eclipse Nova]`. An API prompt can change just `class_type`. Leaving `crop_start` disconnected keeps the first frame and its decoded audio. |
+| WAN LipSync Timeline Planner and WAN LipSync Plan Step | Choose **WAN InfiniteTalk** on **Video Timeline Planner**. **Video Timeline WAN Step** handles the opening at index 0 and returns the motion tail, audio offset, crop and retained count for each part. |
+| MiniMax H3 Audio Timeline Planner | Choose **H3 lip-sync**. Feed the resulting plan, guide audio and planned image order from **Video Loop Start** into **MiniMax H3 Audio Plan Step**. Keep **MiniMax H3 Segmented Conditioning** downstream. |
+| MiniMax H3 Clip Planner and MiniMax H3 Clip Conditioning, including their `_v2` IDs | Choose **Native H3**. Connect **Video Timeline Native Conditioning** to the sampler. Connect its `crop_start` and `keep_frames` to **Append Video Clip**. |
+| H3 Prompt Plan_v2, H3 Prompt Inputs_v2 and H3 Reviewed Plan_v2 | Use the planner’s scene image and description outputs for the optional writer. Connect **Video Timeline Generation Prompts → Prompt Review → Video Timeline I/O** before the loop. |
+| Scene Cut Limit | Use **Scene Cuts per Second**. Its integer limit applies within each second. Choose `-1` for unlimited cuts or `0` for a single scene. The retired control used fractional minimum spacing and treated zero as unlimited. |
+
+When rewiring a planner or conditioner, check the selected duration source, scene boundaries, conditioning audio, final soundtrack and hidden warmup before rendering. These determine the retained frames and the position of each audio slice.

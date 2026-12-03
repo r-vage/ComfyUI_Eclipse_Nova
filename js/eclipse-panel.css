@@ -164,6 +164,10 @@
 .en-panel-select > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .en-panel-select > span:last-child { color: var(--en-muted-accent); font-size: 9px; }
 .en-panel .en-panel-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 5px; background: var(--en-bar-bg); border: 1px solid var(--en-bar-border); border-radius: 6px; font-size: 11px; }
+.en-panel .en-review-actions { flex-wrap: nowrap; white-space: nowrap; container: review-actions / inline-size; }
+@container review-actions (max-width: 230px) {
+    .en-review-label { display: none; }
+}
 .en-panel .en-panel-bar button { border: 1px solid var(--en-pill-border); border-radius: var(--en-pill-radius); background: transparent; color: var(--en-bar-text); padding: 3px 7px; font: inherit; }
 .en-panel .en-panel-bar button[aria-pressed="true"] { border-color: var(--en-selected-border); color: var(--en-selected-text); font-weight: bold; background: var(--en-selected-bg); box-shadow: var(--en-selected-shadow); }
 .en-panel .en-panel-bar button:hover { background: var(--en-bar-hover); box-shadow: var(--en-hover-shadow); }
@@ -246,6 +250,8 @@
 .en-prompt-dialog > .en-panel-content > :not(textarea) { flex-shrink: 0; }
 .en-prompt-dialog strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .en-prompt-dialog textarea { flex: 1; min-height: 0; max-height: none; resize: none; white-space: pre; overflow-wrap: normal; overflow: auto; }
+.en-h3-template-dialog > .en-panel-content > .en-h3-template-fields { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.en-h3-template-fields textarea { flex: none; resize: vertical; white-space: pre-wrap; overflow-wrap: anywhere; }
 .en-sampler-preset-bar .en-preset-picker, .en-preset-row .en-preset-picker { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
 .en-preset-heading, .en-preset-save, .en-preset-search, .en-preset-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .en-preset-heading { justify-content: space-between; }

@@ -10,7 +10,7 @@ from ..core.video_scene_transitions import (
 )
 from ..core.video_transitions import render_scene_transitions
 
-_CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO.value
+_CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO_SCENE.value
 
 
 class RvVideo_TransitionToNext(io.ComfyNode):

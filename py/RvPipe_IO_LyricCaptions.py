@@ -23,7 +23,7 @@ class RvPipe_IO_LyricCaptions(io.ComfyNode):
         return io.Schema(
             node_id="IO Lyric Captions [Eclipse Nova]", display_name="IO Lyric Captions",
             category=CATEGORY.MAIN.value + CATEGORY.PIPE.value, is_input_list=True,
-            description="Assemble or unpack a lyric PIPE. Connected non-None values override inherited fields; empty correction strings clear them. Dimensions, FPS, trim and seed can override the renderer; appearance and alignment choices stay in its panel. Other pipe data is retained. Use before and after Render Lyric Captions_v2.",
+            description="Assemble or unpack a lyric PIPE. Connected non-None values override inherited fields; empty correction strings clear them. Dimensions, FPS, trim and seed can override the renderer; appearance and alignment choices stay in its panel. Other pipe data is retained. Use before and after Render Lyric Captions (Pipe).",
             inputs=inputs, outputs=outputs,
         )
 

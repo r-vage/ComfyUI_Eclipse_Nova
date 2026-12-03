@@ -171,7 +171,7 @@ It also has a wired output (`oc`) for connecting to mode propagation nodes like 
 | **Category** | Eclipse Nova > Tools |
 | **Widget** | `bridge name` — dropdown listing all existing Bridge Set names |
 
-The Bridge Get is the **subscriber**. It receives mode changes from its paired Bridge Set and propagates them to all nodes connected to its inputs.
+Selecting a Bridge Set immediately applies its current mode to the Get and its connected nodes. Nodes wired to the Get later also inherit that mode. Changing the Set then updates all its Gets.
 
 The dropdown shows all available Bridge Set names. If a selected name no longer has a matching Set, it shows a **⚠** warning marker.
 

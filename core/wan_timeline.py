@@ -9,7 +9,15 @@ from .image_helpers import cat_and_fit_images, flatten_images, unwrap_value
 from .logger import log
 
 WAN_KIND = "WAN_LIPSYNC_PLAN"
-_LOG_PREFIX = "WAN LipSync Plan Step"
+_LOG_PREFIX = "Video Timeline WAN Step"
+
+
+def wan_motion_frames(start_frame: int, overlap_frames: int) -> int:
+    """Keep the selected overlap once enough history exists. The opening takes no motion input."""
+    if 0 < start_frame < overlap_frames:
+        # WAN's temporal VAE encodes 4k+1 frames. Take the newest complete tail.
+        return 1 + 4 * ((start_frame - 1) // 4)
+    return overlap_frames
 
 
 def wan_parts(plan):
@@ -40,7 +48,6 @@ def build_extension_tasks(
     overlap_frames: int,
     warmup_frames: int = 0,
 ) -> list[dict[str, int | bool]]:
-    stride = context_length - overlap_frames
     transition_set = set(transition_frames)
     tasks: list[dict[str, int | bool]] = []
     start_frame = base_keep_frames
@@ -57,7 +64,9 @@ def build_extension_tasks(
         # Hidden generated lead-in uses preceding real audio; the visible range
         # remains at start_frame. Keep the fixed render length and budget less
         # visible content only on an image change.
-        warmup = min(warmup_frames, start_frame - overlap_frames, stride - 1) if start_frame in transition_set else 0
+        motion_frames = wan_motion_frames(start_frame, overlap_frames)
+        stride = context_length - motion_frames
+        warmup = min(warmup_frames, start_frame - motion_frames, stride - 1) if start_frame in transition_set else 0
         end_frame = min(start_frame + stride - warmup, next_transition, total_frames)
         if end_frame <= start_frame:
             raise ValueError("Timeline planning produced an empty extension task.")
@@ -177,12 +186,13 @@ def validate_wan_plan(plan: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
             raise ValueError(f"Plan task {task_index} is not timeline-contiguous.")
         if end_frame <= start_frame or keep_frames != end_frame - start_frame:
             raise ValueError(f"Plan task {task_index} has an invalid frame range.")
+        motion_frames = wan_motion_frames(start_frame, overlap_frames)
         warmup = task.get("warmup_frames", 0)
-        if type(warmup) is not int or warmup < 0 or warmup > start_frame - overlap_frames:
+        if type(warmup) is not int or warmup < 0 or warmup > start_frame - motion_frames:
             raise ValueError(f"Plan task {task_index} has an invalid warmup.")
         if warmup and not starts_transition:
             raise ValueError("Warmup is only supported at image changes.")
-        if keep_frames + warmup > context_length - overlap_frames:
+        if keep_frames + warmup > context_length - motion_frames:
             raise ValueError(f"Plan task {task_index} exceeds the retained stride.")
         if image_index < 0 or image_index >= image_count:
             raise ValueError(f"Plan task {task_index} has an invalid image index.")
@@ -235,7 +245,7 @@ def resolve_extension(plan, loop_index, image_batch, previous_frames, blend_mode
     start_image = images[image_index]
     mode = plan_value["mode"]
     starts_transition = task["starts_transition"]
-    overlap_frames = _require_int(plan_value, "overlap_frames")
+    overlap_frames = wan_motion_frames(start_frame, plan_value["overlap_frames"])
     warmup = task.get("warmup_frames", 0)
     trim_image = overlap_frames + warmup
     audio_start = start_frame - trim_image
@@ -250,12 +260,6 @@ def resolve_extension(plan, loop_index, image_batch, previous_frames, blend_mode
     if not starts_transition:
         return start_image, previous_frames, keep_frames, trim_image, audio_start
 
-    overlap_frames = _require_int(plan_value, "overlap_frames")
-    if previous_frames.shape[0] < overlap_frames:
-        raise ValueError(
-            "A transition task does not have enough accumulated frames for "
-            "the configured overlap."
-        )
     if previous_frames.shape[-1] != start_image.shape[-1]:
         raise ValueError(
             "Reference and accumulated images have different channel counts."

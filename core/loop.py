@@ -96,7 +96,11 @@ def iteration_values(state):
     data = state.render
     if data is None:
         return (*values, *([None] * 14))
-    return (*values, data.plan, data.images, data.audio, data.conditioning_audio,
+    plan = data.plan
+    if data.source_video is not None:
+        # Media belongs to the running loop. Checkpoints store its files separately from this JSON plan.
+        plan = {**plan, "motion_source": data.source_video, "conditioning_audio": data.conditioning_audio}
+    return (*values, plan, data.images, data.audio, data.conditioning_audio,
             data.prompts, data.first_part_prompt, data.width, data.height,
             data.reference_mode, data.visual_condition_strength, state.storage,
             active, state.report, data.fps)

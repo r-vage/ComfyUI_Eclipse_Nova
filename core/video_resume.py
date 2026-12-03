@@ -4,6 +4,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
+from uuid import uuid4
 
 from .frame_timeline import FrameChunk, FrameTimeline
 from .image_helpers import unwrap_value
@@ -18,6 +19,7 @@ from .video_run import (
     save_frame_run,
     save_run,
 )
+from .video_source_guidance import GUIDED_FPS, H3_VIDEO, guided_render_length, is_guided
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,24 @@ def plan_ranges(plan):
     if isinstance(plan, H3ClipPlan):
         ranges = [(clip.start, clip.keep) for clip in plan.clips]
         kind, fps = "clips", 24
+    elif is_guided(plan):
+        family = plan.get("family")
+        fps = GUIDED_FPS.get(family)
+        if fps != plan.get("fps") or not fps:
+            raise ValueError("Invalid source-guided model clock.")
+        limit = 362 if family == H3_VIDEO else 60 * fps
+        ranges = []
+        for part in plan["clips"]:
+            start, keep = part["start"], part["keep"]
+            crop = part.get("crop_start", 0)
+            preroll = part.get("source_preroll", 0)
+            if (type(start) is not int or start < 0 or type(crop) is not int or crop < 0 or (crop and family != H3_VIDEO)
+                    or type(preroll) is not int or not 0 <= preroll <= min(crop, start)
+                    or type(keep) is not int or not 1 <= keep <= limit - crop or type(part["render"]) is not int
+                    or part["render"] != guided_render_length(family, crop + keep)):
+                raise ValueError("Invalid retained or padded frame count in a source-guided part.")
+            ranges.append((start, keep))
+        kind = "clips"
     elif isinstance(plan, dict) and plan.get("kind") == "WAN_LIPSYNC_PLAN":
         from .wan_timeline import wan_parts
 
@@ -71,10 +91,17 @@ def plan_ranges(plan):
 
 def _copy_media(source, target):
     target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() and target.samefile(source):
+        return
+    staging = target.with_name(f".{target.name}.{uuid4().hex}.tmp")
     try:
-        os.link(source, target)
-    except OSError:
-        shutil.copy2(source, target)
+        try:
+            os.link(source, staging)
+        except OSError:
+            shutil.copy2(source, staging)
+        staging.replace(target)
+    finally:
+        staging.unlink(missing_ok=True)
 
 
 def _prefix(source, count, storage):

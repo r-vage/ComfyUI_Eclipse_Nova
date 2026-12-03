@@ -134,11 +134,9 @@ prompt/seed/shot-ID lists. All character tools are under **Eclipse Nova → Char
 
 ## Plan exact video timelines
 
-The three [MiniMax panels](MiniMax_H3_Audio_Planner.md#visual-tour) separate the
-timeline plan, per-task resolution and conditioning. Keep the conditioning family
-and FPS consistent, then append only the retained frames.
+The [MiniMax panels](MiniMax_H3_Audio_Planner.md#visual-tour) resolve each H3 lip-sync task and build its conditioning. Connect the guide flags, frame indices and conditioning family from Audio Plan Step together.
 
-![MiniMax Audio Timeline Planner with transition, render and report controls](assets/nova-minimax-plan.png)
+![MiniMax H3 Segmented Conditioning with task and guide inputs](assets/nova-minimax-conditioning.png)
 
 [Frame timeline tools](Frame_Timeline.md#visual-tour) append and trim stored
 frames without concatenating all prior scenes into an image batch. Their tour

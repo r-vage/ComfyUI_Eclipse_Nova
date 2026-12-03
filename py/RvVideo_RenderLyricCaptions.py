@@ -4,6 +4,7 @@ import json
 from comfy_api.latest import io
 
 from ..core import CATEGORY, lyric_captions
+from ..core.cache_artifacts import artifact_fingerprint
 from ..core.frame_timeline import TIMELINE_TYPE
 from ..core.lyric_caption_configuration import (
     WIDGET_TYPE,
@@ -21,7 +22,7 @@ class RvVideo_RenderLyricCaptions(io.ComfyNode):
         background = io.MatchType.Template("background", allowed_types=[io.Image, io.Video, io.Custom(TIMELINE_TYPE)])
         return io.Schema(
             node_id="Render Lyric Captions [Eclipse Nova]", display_name="Render Lyric Captions",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_CAPTIONS.value,
             description="Align full-song lyrics and render captioned video with the original soundtrack. Connected width, height and FPS override the panel. Review the result with Preview Video.",
             is_input_list=True,
             inputs=[
@@ -65,7 +66,8 @@ class RvVideo_RenderLyricCaptions(io.ComfyNode):
         config = validate_configuration(lyric_captions._single(configuration, "configuration"))
         if config["seed"]["policy"] == "random":
             return float("nan")
-        return lyric_captions.fingerprint_inputs(font_file=config["parameters"]["font_file"], corrected_timing=corrected_timing)
+        signature = lyric_captions.fingerprint_inputs(font_file=config["parameters"]["font_file"], corrected_timing=corrected_timing)
+        return artifact_fingerprint(signature)
 
     @classmethod
     def check_lazy_status(cls, **inputs):

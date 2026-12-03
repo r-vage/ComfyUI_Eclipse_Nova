@@ -9,6 +9,7 @@ from ..core.cache_artifacts import artifact_fingerprint
 from ..core.frame_timeline import TIMELINE_TYPE, FrameTimeline
 from ..core.image_helpers import unwrap_value
 from ..core.loop import missing_input
+from ..core.prompt_review import review_fingerprint, wait_for_review
 from ..core.resolution_sizing import require_number
 from ..core.video_panel_configuration import (
     PREVIEW_FPS,
@@ -26,7 +27,7 @@ class RvVideo_Preview(io.ComfyNode):
         return io.Schema(
             node_id="Preview Video [Eclipse Nova]", display_name="Preview Video",
             category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
-            description="Resizable preview for IMAGE, VIDEO or exact frame timelines, with matching passthrough. VIDEO and timelines keep their timing. Stop reviews changed inputs; queue unchanged again to continue.",
+            description="Preview IMAGE, VIDEO or an exact frame timeline. Enable Pause to watch changed inputs before continuing or cancelling the same run. Play runs through this preview only.",
             inputs=[
                 io.MatchType.Input("images", template=source, display_name="images / video"),
                 io.Audio.Input("audio", optional=True, tooltip="Audio for IMAGE or timelines; VIDEO retains its own soundtrack."),
@@ -37,7 +38,8 @@ class RvVideo_Preview(io.ComfyNode):
                 io.AnyType.Input("transition_plan", optional=True, lazy=True, tooltip="Preview picture transitions from a resolved video plan. The loop receives the original frames."),
             ],
             outputs=[io.MatchType.Output(source, id="images", display_name="images / video", is_output_list=True)],
-            hidden=[io.Hidden.prompt, io.Hidden.extra_pnginfo, io.Hidden.unique_id], is_output_node=True, is_input_list=True,
+            hidden=[io.Hidden.prompt, io.Hidden.extra_pnginfo, io.Hidden.unique_id, io.Hidden.dynprompt],
+            is_output_node=True, is_input_list=True,
         )
 
     @classmethod
@@ -63,14 +65,18 @@ class RvVideo_Preview(io.ComfyNode):
 
     @classmethod
     def fingerprint_inputs(cls, configuration, **_inputs):
-        validate_preview(unwrap_value(configuration))
-        # ComfyUI already tracks connected media and settings. An unconditional
-        # change here also invalidates downstream samplers and completed loops.
-        return artifact_fingerprint()
+        config = validate_preview(unwrap_value(configuration))
+        # Reviews belong to this node. Keep completed approvals cacheable.
+        return artifact_fingerprint(review_fingerprint(config["stop"], cls.hidden))
 
     @classmethod
     def execute(cls, images, configuration, audio=None, fps=None, transition_plan=None):
         config = validate_preview(unwrap_value(configuration))
         rate = unwrap_value(fps)
         rate = config["fps"] if rate is None else require_number(rate, PREVIEW_FPS)
-        return VideoPreview(cls.hidden).execute(images, rate, audio, config["stop"], transition_plan=unwrap_value(transition_plan))
+        result = VideoPreview(cls.hidden).execute(images, rate, audio, transition_plan=unwrap_value(transition_plan))
+        if config["stop"]:
+            if not result.ui["eclipse_video"]:
+                raise ValueError("Could not build a playable video for review.")
+            wait_for_review({"kind": "video", **result.ui}, cls.hidden)
+        return result

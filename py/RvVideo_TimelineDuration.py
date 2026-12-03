@@ -10,7 +10,7 @@ class RvVideo_TimelineDuration(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="Video Timeline Duration [Eclipse Nova]", display_name="Video Timeline Duration",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_TIMELINE.value,
             description="Select the same reference footage for scene analysis, embedded audio and render planning.",
             inputs=[io.Combo.Input("duration_source", options=list(DURATIONS)),
                     io.Float.Input("seconds", default=5, min=-1, max=86400, step=0.1,

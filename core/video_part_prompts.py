@@ -8,6 +8,7 @@ from .minimax_h3_clips import H3ClipPlan
 from .minimax_h3_prompts import segment_prompt
 from .minimax_h3_segment_plan import validate_segment_plan
 from .video_run import _contained_file, manifest_path, run_revision
+from .video_source_guidance import is_guided
 
 EDITS_TYPE = "ECLIPSE_PART_PROMPT_EDITS"
 WIDGET_TYPE = "ECLIPSE_NOVA_PART_PROMPTS"
@@ -108,7 +109,7 @@ def publish_new_run_prompts(hidden, state=None):
               "loop_id": str(hidden.unique_id), "workflow_id": workflow.get("id") if isinstance(workflow, dict) else None}
     if state is not None:
         data = state.render
-        kind = "clips" if isinstance(data.plan, H3ClipPlan) else "frames"
+        kind = "clips" if isinstance(data.plan, H3ClipPlan) or is_guided(data.plan) else "frames"
         packet.update(token=state.control.token, catalog={
             "source": data.prompt_source_id, "run": state.storage.run_directory or "",
             "parts": _part_rows(kind, data.plan, data.fps, data.prompts, data.first_part_prompt),
@@ -122,11 +123,14 @@ def apply_prompt_edits(data, edits, start, end=None, revision=None):
     if edits["source"] != data.prompt_source_id:
         raise ValueError("Prompt edits belong to another run. Read the selected run's prompts or disable Apply edits.")
     native = isinstance(data.plan, H3ClipPlan)
+    guided = is_guided(data.plan)
     wan = not native and data.plan.get("kind") == "WAN_LIPSYNC_PLAN"
     if wan:
         from .wan_timeline import wan_parts
 
         parts = wan_parts(data.plan)
+    elif guided:
+        parts = list(data.plan["clips"])
     else:
         parts = list(data.plan.clips if native else data.plan["tasks"])
     for number, text in edits["edits"].items():
@@ -134,7 +138,7 @@ def apply_prompt_edits(data, edits, start, end=None, revision=None):
         if index >= len(parts):
             raise ValueError(f"Prompt edit part {number} is outside this run's plan.")
         part = parts[index]
-        current = part.prompt if native else segment_prompt(
+        current = part.prompt if native else part["prompt"] if guided else segment_prompt(
             data.prompts, part["image_index" if wan else "prompt_index"], data.first_part_prompt, data.plan, part)
         if current == text:
             continue  # An edited revision can continue with the same editor still enabled.
@@ -144,10 +148,12 @@ def apply_prompt_edits(data, edits, start, end=None, revision=None):
             raise ValueError(f"Part {number} is being retained. Set Restart part to {number} or earlier to change its prompt.")
         if end is not None and index >= end:
             raise ValueError(f"Part {number} is being retained. Update selected run can edit part {start + 1}; clear the other edits or use Resume saved run.")
-        parts[index] = replace(part, prompt=text) if native else {**part, "prompt_override": text}
+        parts[index] = replace(part, prompt=text) if native else {**part, "prompt" if guided else "prompt_override": text}
     if wan:
         plan = {**data.plan, "base_prompt": {k: parts[0][k] for k in ("prompt_override",) if k in parts[0]},
                 "tasks": parts[1:]}
+    elif guided:
+        plan = {**data.plan, "clips": parts}
     else:
         plan = replace(data.plan, clips=tuple(parts)) if native else {**data.plan, "tasks": parts}
     return replace(data, plan=plan)

@@ -22,7 +22,7 @@ class RvText_DanbooruPromptForge(io.ComfyNode):
         return io.Schema(
             node_id="Danbooru Prompt Forge [Eclipse Nova]",
             display_name="Danbooru Prompt Forge",
-            category=CATEGORY.MAIN.value + CATEGORY.DANBOORU.value,
+            category=CATEGORY.MAIN.value + CATEGORY.TEXT.value,
             description="Choose an offline taglist with rating controls and collapsible text sections. Local seed ignores seed_input when enabled; disable it to use a connected seed.",
             inputs=[
                 io.String.Input("configuration", socketless=True,

@@ -15,7 +15,7 @@ class RvVideo_ImageTimeline(OperationPanel, io.ComfyNode):
     def operation_schema(cls):
         return io.Schema(
             node_id="Image Timeline Video [Eclipse Nova]", display_name="Image Timeline Video",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_TIMELINE.value,
             description="Plan image changes and build a video before captions or saving. Connect IO Image Timeline's PIPE for images, audio and numeric overrides; use another IO node to unpack the result. One image holds for the audio duration. Multiple images use even spacing, quiet gaps or manual times, with optional blends around each cut. Frames stream to disk.",
             inputs=[
                 io.Custom("PIPE").Input("pipe", tooltip="From IO Image Timeline. Non-None width, height, fps, duration and manual_transition_times fields override local values."),

@@ -57,7 +57,7 @@ def validate_preview(raw):
     config = _parse(raw, default_preview())
     require_number(config["fps"], PREVIEW_FPS)
     if type(config["stop"]) is not bool:
-        raise ValueError("Stop must be enabled or disabled.")
+        raise ValueError("Pause must be enabled or disabled.")
     return config
 
 

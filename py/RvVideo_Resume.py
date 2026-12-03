@@ -20,7 +20,7 @@ from ..core.video_run import (
     VideoStorage,
 )
 
-_CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO.value
+_CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO_RUNS.value
 
 
 class RvVideo_LoopStart(io.ComfyNode):
@@ -48,7 +48,9 @@ class RvVideo_LoopStart(io.ComfyNode):
                     io.Audio.Input("caption_audio", optional=True, lazy=True, tooltip="Full recording before selecting the H3 excerpt. Saved with the run for caption alignment after restarting. When absent, captions use the selected soundtrack from zero."),
                     io.Float.Input("caption_start", optional=True, force_input=True, lazy=True, default=0.0, min=0.0, tooltip="Start of the H3 excerpt in caption_audio. Resume restores the saved value, independently of the current source controls."),
                     io.Custom(STOP_CONTROL_TYPE).Input("stop_control", optional=True, tooltip="Optional Loop Control button, directly or through Get/Set. Put the control on the main canvas to stop after the current save and accumulated preview without opening this subgraph."),
-                    io.Custom(EDITS_TYPE).Input("prompt_edits", optional=True, lazy=True, tooltip="Part Prompt Editor changes for Resume or Update. Update selected run accepts changes to the selected part; retained parts keep their saved prompts. Resume restarts at or before any changed completed part.")],
+                    io.Custom(EDITS_TYPE).Input("prompt_edits", optional=True, lazy=True, tooltip="Part Prompt Editor changes for Resume or Update. Update selected run accepts changes to the selected part; retained parts keep their saved prompts. Resume restarts at or before any changed completed part."),
+                    io.String.Input("caption_review", optional=True, force_input=True, lazy=True,
+                                    tooltip="Optionally store the black lyric preview or an imported review before sampling. Leave blank for a run without lyrics. Resume and Update keep any saved review when this input is blank.")],
             outputs=loop_outputs(video=True), hidden=[io.Hidden.unique_id, io.Hidden.dynprompt, io.Hidden.prompt,
                                                      io.Hidden.extra_pnginfo], is_input_list=True)
 
@@ -59,6 +61,7 @@ class RvVideo_LoopStart(io.ComfyNode):
             return []
         requested = {"previous", "run_path", "prompt_edits"} if storage.run_mode in ("Resume saved run", UPDATE_PART_MODE) else {
             "plan", "width", "height", "images", "audio", "conditioning_audio", "prompts", "first_part_prompt", "visual_condition_strength", "caption_audio", "caption_start"}
+        requested.add("caption_review")
         connected = cls.hidden.dynprompt.get_node(cls.hidden.unique_id).get("inputs", {})
         missing = [name for name in requested if name in connected and missing_input(kwargs.get(name))]
         if storage.run_mode == "New run" and "prompt_edits" in connected:
@@ -74,7 +77,7 @@ class RvVideo_LoopStart(io.ComfyNode):
     def execute(cls, storage, restart_part=0, parts_per_queue=0, reference_mode="first_and_last",
                 visual_condition_strength=0.999, plan=None, previous=None, run_path=None, width=0, height=0,
                 images=None, audio=None, conditioning_audio=None, prompts="", first_part_prompt="",
-                caption_audio=None, caption_start=0.0, stop_control=None, prompt_edits=None):
+                caption_audio=None, caption_start=0.0, stop_control=None, prompt_edits=None, caption_review=None):
         storage = unwrap_value(storage) or VideoStorage()
         if storage.run_mode == "Load saved run":
             from comfy_execution.graph_utils import ExecutionBlocker
@@ -90,6 +93,7 @@ class RvVideo_LoopStart(io.ComfyNode):
             images=images, audio=unwrap_value(audio), conditioning_audio=unwrap_value(conditioning_audio),
             prompts=prompt_value or "", first_part_prompt=unwrap_value(first_part_prompt) or "",
             caption_audio=unwrap_value(caption_audio), caption_start=unwrap_value(caption_start),
+            caption_review=unwrap_value(caption_review),
             reference_mode=unwrap_value(reference_mode), visual_condition_strength=unwrap_value(visual_condition_strength))
         limit = 1 if data.replacement is not None else unwrap_value(parts_per_queue)
         state = begin_loop(cls.hidden.unique_id, total, start, limit, [previous], data, output_storage, report,

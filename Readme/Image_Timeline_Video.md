@@ -1,6 +1,6 @@
 # Image Timeline Video
 
-**Eclipse Nova → Video → Image Timeline Video** turns selected still images into a native VIDEO before caption rendering or saving. It holds each still image between optional visual transitions.
+**Eclipse Nova → Video → Timeline → Image Timeline Video** turns selected still images into a native VIDEO before caption rendering or saving. It holds each still image between optional visual transitions.
 
 The renderer has only a **PIPE input and output**. Use **IO Image Timeline** to assemble images, the original soundtrack and optional shared settings, or to unpack the completed video. Images play once in their incoming order. One image fills the complete audio duration and skips transition analysis.
 
@@ -19,7 +19,7 @@ Connect the renderer's output to another **IO Image Timeline** to obtain `video`
 | Silence | Search around each evenly spaced target for a quiet gap. Choose the gap start or sustained activity resume. If no gap qualifies, keep that target. |
 | Manual | Enter increasing, comma-separated switch times in seconds, one per image after the first. Three images need two times, for example `10, 22.5`. Cuts round to the nearest video frame. |
 
-Silence uses the same activity-gap helper as the Wan/MiniMax planners. Optional **audio_encoder_output** reuses Wav2Vec2 features from the same recording. Without it, the node measures waveform energy; connect isolated vocals to **analysis_audio** to find gaps between sung lines. The analysis track must share the soundtrack's time zero and duration. Activity gaps are not a speech classifier, so continuous music may keep the evenly spaced targets. Neither analysis input replaces the original soundtrack. The IO node skips connected analysis branches for one image. For multiple images, connected encoder features take priority over analysis audio; leave these disconnected when using Even or Manual to avoid computing unused analysis.
+Silence uses the same quiet-gap search as Video Timeline Planner. Optional **audio_encoder_output** reuses Wav2Vec2 features from the same recording. Without it, the node measures waveform energy; connect isolated vocals to **analysis_audio** to find gaps between sung lines. The analysis track must share the soundtrack's time zero and duration. Activity gaps are not a speech classifier, so continuous music may keep the evenly spaced targets. Neither analysis input replaces the original soundtrack. The IO node skips connected analysis branches for one image. For multiple images, connected encoder features take priority over analysis audio; leave these disconnected when using Even or Manual to avoid computing unused analysis.
 
 The **Video** section controls width, height, FPS, duration and fitting. Non-empty width/height/FPS/duration fields in the PIPE override the panel, making shared Smart Folder settings suitable. Connected IO inputs replace inherited fields; zero and empty text are intentional overrides, while None retains the inherited value. Zero duration uses the complete audio; a positive value limits the excerpt from time zero. Two zero dimensions use the first image's size; one zero preserves its aspect ratio. Pad keeps the full image with black borders, Crop fills the canvas from the center, and Stretch changes its aspect ratio. Alpha is composited against black.
 
@@ -61,7 +61,7 @@ The selected slot appears on the right. **Image metadata** reads its generation 
 
 Connect **Load Image Timeline → pipe → IO Image Timeline → pipe → Image Timeline Video**. Add the soundtrack to the IO's **audio** input, leaving its **images** input disconnected. The renderer controls when images change; its blend settings apply only to slots set to **Use timeline setting**. Connect another IO after the renderer to extract the completed **video** for captions or saving.
 
-The **images** output supplies one batch of enabled, nonempty slots in their displayed order. Each image is resized to the resolved canvas width/height using its own Pad, Crop or Stretch choice and crop alignment. **Use timeline setting** uses Pad on this output, matching the loader preview. It contains one still per slot, without blends, transitions or video styling. Alpha is preserved; RGB images receive opaque alpha when batched with RGBA images. Use this output for image previews, MiniMax/WAN planners or other image-processing nodes.
+The **images** output supplies one batch of enabled, nonempty slots in their displayed order. Each image is resized to the resolved canvas width/height using its own Pad, Crop or Stretch choice and crop alignment. **Use timeline setting** uses Pad on this output, matching the loader preview. It contains one still per slot, without blends, transitions or video styling. Alpha is preserved; RGB images receive opaque alpha when batched with RGBA images. Use this output for image previews, Video Timeline Planner or other image-processing nodes.
 
 **Blend to next does not add a fade between generated video clips.** It controls
 the still-image transitions rendered by Image Timeline Video through the PIPE.

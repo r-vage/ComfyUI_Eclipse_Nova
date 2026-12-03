@@ -69,12 +69,12 @@ soundtrack as well. It starts at zero, is converted to 48 kHz stereo, and is
 trimmed or silence-padded to the video duration. Leave it disconnected to retain
 native VIDEO audio. A timeline without connected audio produces silent video.
 
-In a workflow with optional groups, publish the output through a Set variable
-and use **Get First** downstream: upscaled result first, original result second.
-Muting the whole upscale group then selects the original automatically. Put
-upscaling after the assembled render loop and before captions. Read width and
-height from the processed result with **Video Run Info** so captions use the
-output resolution; give those variables the same original-size fallback.
+In **Unified Video Timeline Nova.5**, **Upscale** receives the adjusted video,
+the captioned video or the assembled footage, in that priority order. Reviewed
+lyrics are applied at render size and scale with the picture. Enable **Upscale**
+in **START HERE** for a final resize. When it is off, **Save Video Data** uses
+the latest enabled finishing stage. **Video Run Info** on the upscaler output
+reports the upscaled width and height.
 
 Use **Load saved run** to upscale existing parts without generating them again.
 The saved generation parts retain their original resolution.

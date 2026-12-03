@@ -499,7 +499,8 @@ class SmartPromptEndpoints:
     # The new editor uses the same prompts/ library as execution.
 
     def __init__(self):
-        from . import smart_prompt
+        from . import h3_guidance_template, smart_prompt
+        from .json_store import JsonStoreError
 
         async def respond(operation, *args):
             try:
@@ -511,7 +512,7 @@ class SmartPromptEndpoints:
                 return web.json_response({"error": str(error)}, status=404)
             except (TypeError, ValueError) as error:
                 return web.json_response({"error": str(error)}, status=400)
-            except OSError:
+            except (OSError, JsonStoreError):
                 return web.json_response({"error": "Could not access the prompt library."}, status=500)
 
         @PromptServer.instance.routes.get("/eclipse-nova/smart_prompt/catalog")
@@ -531,6 +532,20 @@ class SmartPromptEndpoints:
             if set(data) != {"path", "content", "revision"}:
                 return web.json_response({"error": "Expected a prompt path, content and revision."}, status=400)
             return await respond(smart_prompt.save_file, data["path"], data["content"], data["revision"])
+
+        @PromptServer.instance.routes.get("/eclipse-nova/video/source-guidance/template")
+        async def h3_prompt_template(_request):
+            return await respond(h3_guidance_template.editor_document)
+
+        @PromptServer.instance.routes.post("/eclipse-nova/video/source-guidance/template")
+        async def save_h3_prompt_template(request):
+            denied = global_mutation_denial(request)
+            if denied is not None:
+                return denied
+            data = await read_json_object_request(request)
+            if set(data) != {"template", "revision"}:
+                return web.json_response({"error": "Expected the H3 prompt template and its revision."}, status=400)
+            return await respond(h3_guidance_template.save_template, data["template"], data["revision"])
 
 
 class SamplerPresetEndpoints:

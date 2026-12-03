@@ -1734,21 +1734,38 @@ function _collectAllBridgeSetNames(graph) {
     return names;
 }
 
-function _syncNamedBridgeGets(sourceSet, newMode) {
-    const name = sourceSet.properties?.bridgeName;
+function _applyPublishedBridgeMode(get, mode) {
+    if (get.mode === mode) {
+        bridgeLocalPropagate.call(get, mode);
+        return;
+    }
+    get._eclipse_bridgeSyncing = true;
+    try {
+        get.mode = mode;
+    } finally {
+        get._eclipse_bridgeSyncing = false;
+    }
+}
+
+function _adoptBridgeSetMode(get) {
+    const name = get.properties?.bridgeName;
     if (!name) return;
-    for (const g of _collectAllGraphs(sourceSet.graph)) {
-        if (!g?._nodes) continue;
-        for (const n of g._nodes) {
-            if (n === sourceSet) continue;
-            if (n.type !== NODE_NAMES.MODE_BRIDGE_GET) continue;
-            if (n.properties?.bridgeName !== name) continue;
-            if (n.mode !== newMode) {
-                n._eclipse_bridgeSyncing = true;
-                n.mode = newMode;
-                n._eclipse_bridgeSyncing = false;
-            }
+    for (const graph of _collectAllGraphs(get.graph)) {
+        const publisher = graph?._nodes?.find(node =>
+            node.type === NODE_NAMES.MODE_BRIDGE_SET && node.properties?.bridgeName === name);
+        if (publisher) {
+            _applyPublishedBridgeMode(get, publisher.mode);
+            return;
         }
+    }
+}
+
+function _syncNamedBridgeGets(sourceSet, newMode, restoring = false) {
+    const gets = _collectMatchingGets(sourceSet);
+    // Repeaters can deliberately leave subscribers in different modes.
+    if (restoring && gets.some(get => get.mode !== gets[0].mode)) return;
+    for (const get of gets) {
+        if (get.mode !== newMode) _applyPublishedBridgeMode(get, newMode);
     }
 }
 
@@ -2156,6 +2173,7 @@ function setupModeBridgeGet(nodeType) {
                 if (self.title === 'Mode Bridge Get' || self.title === 'Get: ' + prev) {
                     self.title = 'Get: ' + selected;
                 }
+                _adoptBridgeSetMode(self);
                 self.setDirtyCanvas(true, false);
             },
             comboOptions
@@ -2209,6 +2227,9 @@ function setupModeBridgeGet(nodeType) {
             if (this._eclipse_loading) {
                 scheduleStabilize(this, bridgeGetStabilize, 300, true);
             } else {
+                if (this.properties.bridgeName && !app.configuringGraph && !subgraphOpState.active) {
+                    bridgeLocalPropagate.call(this, this.mode, _slot);
+                }
                 if (this._eclipse_stabilizeTimer) { clearTimeout(this._eclipse_stabilizeTimer); this._eclipse_stabilizeTimer = null; }
                 bridgeGetStabilize.call(this);
                 scheduleStabilize(this, bridgeGetStabilize, 200, true);
@@ -2246,8 +2267,8 @@ function setupModeBridgeGet(nodeType) {
     };
 }
 
-function bridgeLocalPropagate(newMode) {
-    const connected = getConnectedInputNodesFiltered(this, -1);
+function bridgeLocalPropagate(newMode, slot = -1) {
+    const connected = getConnectedInputNodesFiltered(this, slot);
     if (connected.length) {
         for (const node of connected) {
             node._eclipse_repeaterDriven = true;
@@ -3981,7 +4002,13 @@ app.registerExtension({
     },
     async afterConfigureGraph() {
         const root = findRootGraph(app.graph);
-        if (root) _nativeModePromotionJobs.delete(root);
+        if (!root) return;
+        for (const graph of _collectAllGraphs(root)) {
+            for (const node of graph._nodes || []) {
+                if (node.type === NODE_NAMES.MODE_BRIDGE_SET) _syncNamedBridgeGets(node, node.mode, true);
+            }
+        }
+        _nativeModePromotionJobs.delete(root);
         reconcileNativeModePromotions(root);
     },
 });

@@ -4,6 +4,7 @@ import json
 from comfy_api.latest import io
 
 from ..core import CATEGORY, lyric_captions
+from ..core.cache_artifacts import artifact_fingerprint
 from ..core.lyric_caption_configuration import WIDGET_TYPE
 from ..core.lyric_caption_pipe import (
     default_configuration,
@@ -19,9 +20,9 @@ class RvVideo_RenderLyricCaptionsPipe(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(
-            node_id="Render Lyric Captions_v2 [Eclipse Nova]", display_name="Render Lyric Captions_v2",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
-            description="Render lyrics from a PIPE assembled with IO Lyric Captions. Empty corrections use the original text/timing. Wording edits align within reference phrases; explicit corrected timing takes priority. Pipe dimensions, FPS, trim and seed override local controls; appearance and alignment choices stay local. Output carries the used lyrics/timing, video, SRT and report.",
+            node_id="Render Lyric Captions_v2 [Eclipse Nova]", display_name="Render Lyric Captions (Pipe)",
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_CAPTIONS.value,
+            description="Render lyrics from IO Lyric Captions. Wording edits align within reference phrases. Explicit corrected timing takes priority. Pipe dimensions, FPS, trim and seed override local controls. Extract caption_review from the output to reuse the resolved lyrics, timing, style and seed on finished footage.",
             inputs=[io.Custom("PIPE").Input("pipe"),
                     io.String.Input("configuration", socketless=True, default=json.dumps(default_configuration()),
                                     extra_dict={"widgetType": WIDGET_TYPE, "editorSpec": editor_spec()})],
@@ -44,8 +45,8 @@ class RvVideo_RenderLyricCaptionsPipe(io.ComfyNode):
         signature = (lyric_captions.fingerprint_inputs(font_file=config["parameters"]["font_file"], corrected_timing=None),
                      REFERENCE_REVISION)
         if config["seed"]["policy"] == "random":
-            return signature, automatic_fingerprint()
-        return signature
+            signature = (signature, automatic_fingerprint())
+        return artifact_fingerprint(signature)
 
     @classmethod
     def execute(cls, pipe, configuration):

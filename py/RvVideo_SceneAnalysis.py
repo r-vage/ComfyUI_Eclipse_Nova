@@ -29,7 +29,7 @@ from ..core.scene_analysis import (
 )
 from ..core.video_run import STORAGE_TYPE
 
-_CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO.value
+_CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO_SCENE.value
 
 
 class RvVideo_SceneDetector(io.ComfyNode):
@@ -217,17 +217,17 @@ class RvVideo_SceneAnalysisToH3(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="Scene Analysis to H3 [Eclipse Nova]", display_name="Scene Analysis to H3", category=_CATEGORY,
-                         description="Export the global direction and one editable prompt per part. Exclude filters source mouth, hair and clothing descriptions for image-to-video. Include uses the full scene description for text-to-video. Times and next_part_prompts connect to the planner; main_prompt and first_part_prompt connect to both Segmented Conditioning nodes.",
+                         description="Export the global direction and one editable prompt per part. Exclude filters source mouth, hair and clothing descriptions for image-to-video. Include uses the full scene description for text-to-video. Connect the times, subsequent scene prompts, global direction and opening prompt to Video Timeline Planner.",
                          inputs=[io.Custom(ANALYSIS_TYPE).Input("analysis", tooltip="Connect Save Scene Analysis or Load Scene Analysis. This adapter builds generation prompts from the saved result without another LM call. Use matching source audio and trim for its cut times."),
                                  io.String.Input("performance_prompt", default=H3_PERFORMANCE_PROMPT, multiline=True,
                                                  tooltip="Direction that applies throughout the video, such as performing to the supplied audio and preserving the selected image's identity. Put scene-specific framing, poses and movement in the part prompts. This text remains as entered when appearance_mode changes."),
                                  io.Combo.Input("appearance_mode", options=list(APPEARANCE_MODES), default=APPEARANCE_MODES[0], optional=True,
                                                 tooltip="Exclude removes recognized source appearance and mouth cues from the first and subsequent parts, including saved analyses. If filtering would empty a part, its original text is returned for editing and the report identifies the scene. Include keeps full descriptions. The global prompt is entered separately.")],
-                         outputs=[io.String.Output("manual_transition_times", tooltip="Measured cut times in seconds from the trimmed reference start. Connect to the H3 Audio Timeline Planner's manual_transition_times. Timings are checked against H3's 24 FPS timeline."),
+                         outputs=[io.String.Output("manual_transition_times", tooltip="Measured cut times in seconds from the trimmed reference start. Connect to cut_times on Video Timeline Planner. Timings are checked against H3's 24 FPS timeline."),
                                   io.String.Output("next_part_prompts", is_output_list=True,
-                                                   tooltip="One description for each part after the first, ordered to match the cut times. Connect to the planner's technical_cut_instruction. These describe the part's framing and movement; timing stays in the planner."),
-                                  io.String.Output("main_prompt", tooltip="Global performance direction. Connect to prompts on both base and extension Segmented Conditioning nodes. It applies to every part."),
-                                  io.String.Output("first_part_prompt", tooltip="Specific direction for the opening part only, until the first planned cut. Connect to first_part_prompt on both base and extension Segmented Conditioning nodes."),
+                                                   tooltip="One description for each part after the first, ordered to match the cut times. Connect to scene_prompts on Video Timeline Planner. These describe the part's framing and movement; timing stays in the planner."),
+                                  io.String.Output("main_prompt", tooltip="Global performance direction. Connect to global_prompt on Video Timeline Planner. It applies to every part."),
+                                  io.String.Output("first_part_prompt", tooltip="Specific direction for the opening part only, until the first planned cut. Connect to analysis_opening on Video Timeline Planner."),
                                   io.String.Output("report", tooltip="Part/prompt counts, selected appearance mode and content review warnings. Prompts with unwanted details remain available to copy and edit manually. For N scenes, expect one first-part prompt and N minus 1 subsequent prompts.")])
 
     @classmethod

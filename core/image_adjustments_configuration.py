@@ -77,7 +77,9 @@ GROUPS = {
         "grain_color": number("Grain color", 0, 0, 1, .01),
     },
 }
-PROCESSING = {"detail_enhance": False, "per_frame": True, "cpu_threads": False}
+BATCH_SIZE = number("Frames per batch", 4, 1, 32)
+PROCESSING = {"detail_enhance": False, "per_frame": True, "cpu_threads": False,
+              "batch_size": BATCH_SIZE["default"]}
 EXTERNAL_FACTOR = number("Connected upscale_by", 0, 0, 16, .01)
 
 # Editor help is metadata only; saved version 1 configurations keep their values.
@@ -100,9 +102,9 @@ TOOLTIPS = {
         "supersample_factor": "Intermediate size multiplier, followed by reduction to the same final dimensions. Larger values cost more processing time; they do not increase the final resolution or guarantee sharper detail.",
     },
     "color_match": {
-        "method": "Algorithm for transferring colors from image_ref after scaling. Different methods change tones differently; they do not copy the reference's objects or composition.",
-        "strength": "0 skips color matching and does not require image_ref. 1 applies the full matched result; values between 0 and 1 blend with the target, and values above 1 exaggerate the transfer.",
-        "pairing": "Use the first reference for every target, or match target and reference indices and repeat the last reference when needed. Independent of Per frame and CPU threads.",
+        "method": "Algorithm for matching tones after scaling. The first source frame supplies the reference colors unless image_ref is connected.",
+        "strength": "0 skips color matching. 1 applies the full match. Intermediate values blend with the target, and values above 1 exaggerate the transfer.",
+        "pairing": "With image_ref connected, use its first image for all targets or pair by index and repeat the last reference. An unconnected input uses the first source frame for the whole clip.",
     },
     "color": {
         "brightness": "Add a brightness offset: 0 is neutral, positive values lighten, negative values darken. Applied before contrast; values outside the image range are clipped.",
@@ -143,11 +145,12 @@ MODE_TOOLTIPS = {
     "soften": "Enable smoothing or signed sharpening before scaling. Disabling retains the section's settings.",
     "scale": "Enable model upscaling and/or resampling. When disabled, upscale_by is ignored and the input dimensions stay unchanged. Settings are retained.",
     "supersample": TOOLTIPS["scale"]["supersample"],
-    "color_match": "Transfer reference colors before manual adjustments. Requires image_ref when strength is above 0. Disabling retains the section's settings.",
+    "color_match": "Match colors to the first source frame across the clip before manual adjustments. Connect image_ref to use external reference colors.",
     "sharpen": "Enable final 3×3 sharpening blended with bilateral noise reduction, after scaling and grading. Independent of Detail & blur's Sharpness. Disabling bypasses both branches and retains settings.",
     "detail": "Enable the Detail & blur section. Disabling bypasses its sharpness, blur, edge enhancement and Detail filter, hides the section and retains its settings for re-enabling.",
     "detail_enhance": "Apply the PIL DETAIL filter after the controls in Detail & blur. It adds fine contrast independently of Sharpness and Smart sharpen.",
-    "per_frame": "Finish each frame before starting the next to limit memory use. Disabling processes all frames stage by stage without changing reference pairing.",
+    "per_frame": "Finish one frame at a time. Turn off to process a bounded number of frames together using Frames per batch.",
+    "batch_size": "Maximum frames processed together. Model upscaling and supersampled resizing always use one frame at a time. Other effects use this batch size.",
     "cpu_threads": "Parallelize eligible CPU work across up to four frames when Per frame is off. Model/GPU stages remain serial. No benefit for a single frame.",
 }
 
@@ -173,6 +176,7 @@ def editor_spec():
         for key, field in fields.items():
             field["tooltip"] = TOOLTIPS[group][key]
     return {"groups": groups, "optional": OPTIONAL, "processing": dict(PROCESSING),
+            "batch_size": {**BATCH_SIZE, "tooltip": MODE_TOOLTIPS["batch_size"]},
             "mode_tooltips": dict(MODE_TOOLTIPS),
             "files": {key: folder_paths.get_filename_list(key) for key in ["luts", "upscale_models"]}}
 
@@ -197,9 +201,13 @@ def validate_configuration(raw, *, check_files=True):
     require_fields(config, ("version", "processing", *GROUPS))
     if type(config["version"]) is not int or config["version"] != 1:
         raise ValueError("Expected version 1 image adjustments configuration.")
-    require_fields(config["processing"], PROCESSING, name="Processing options")
-    if any(type(value) is not bool for value in config["processing"].values()):
+    processing = config["processing"]
+    if isinstance(processing, dict):
+        processing.setdefault("batch_size", BATCH_SIZE["default"])  # Existing version 1 workflows.
+    require_fields(processing, PROCESSING, name="Processing options")
+    if any(type(processing[key]) is not bool for key in ("detail_enhance", "per_frame", "cpu_threads")):
         raise ValueError("Processing options must be enabled or disabled.")
+    processing["batch_size"] = int(require_number(processing["batch_size"], BATCH_SIZE))
     for group, fields in GROUPS.items():
         values = config[group]
         if group in OPTIONAL and values is None:

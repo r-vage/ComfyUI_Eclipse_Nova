@@ -96,6 +96,14 @@ class TemporaryVideo(InputImpl.VideoFromFile):
         self.preview_compatible = preview_compatible
         self._cleanup = weakref.finalize(self, self._remove, path)
 
+    @classmethod
+    def cached_output(cls, path, *, preview_compatible=True):
+        from .cache_artifacts import record_artifacts
+
+        video = cls(path, preview_compatible=preview_compatible)
+        record_artifacts(video, (path,))
+        return video
+
     @staticmethod
     def _remove(path):
         try:

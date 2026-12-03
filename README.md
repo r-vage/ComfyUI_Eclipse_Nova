@@ -10,7 +10,7 @@ previews in **classic canvas and Nodes 2.0**.
 Eclipse workflows need their nodes replaced explicitly; Nova does not include
 legacy aliases or workflow migration tools.
 
-[![ComfyUI](https://img.shields.io/badge/tested-ComfyUI%200.42.1-orange)](https://github.com/comfyanonymous/ComfyUI)
+[![ComfyUI](https://img.shields.io/badge/tested-ComfyUI%200.46.0-orange)](https://github.com/comfyanonymous/ComfyUI)
 [![Platform](https://img.shields.io/badge/tested-Linux%20Mint%2022.3-blue)](https://linuxmint.com/)
 [![GPU](https://img.shields.io/badge/tested-RTX%204070%20Ti%20SUPER%20(SM89)-76b900)](https://www.nvidia.com/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
@@ -116,7 +116,10 @@ python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\ComfyUI_Eclipse
 ```
 
 Restart ComfyUI and reload the browser. Search for `[Eclipse Nova]` or open the
-**🌒 Eclipse Nova** menu. Character and MiniMax tools have their own submenus.
+**🌒 Eclipse Nova** menu. Open **Video** for Load, Preview and Save. Its submenus
+are **Timeline**, **Scene**, **Runs & Loops**, **Captions**, **Guidance**, **MiniMax**
+and **WAN**. Find **Part Prompt Editor** under **Text** and character tools under
+**Character**.
 
 Some features need additional runtimes: the [Advanced Detailer](Readme/Integrated_Detailer.md)
 has optional YOLO, SAM2 and matting backends; video, audio and caption tools also

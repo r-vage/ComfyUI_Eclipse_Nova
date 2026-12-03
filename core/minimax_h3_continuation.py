@@ -69,7 +69,7 @@ def _audio_tail(windows):
     return {"waveform": wave[..., -count:], "sample_rate": rate}
 
 
-def guide_continuation(positive, latent, previous, frames, vae, audio_vae):
+def guide_continuation(positive, latent, previous, frames, vae, audio_vae, *, frame_idx=0):
     from comfy_extras.nodes_minimax_h3 import FRAME_RESCALE, MiniMaxH3AddGuide
 
     windows = list(_retained_windows(previous, frames, audio_vae is not None))
@@ -78,13 +78,12 @@ def guide_continuation(positive, latent, previous, frames, vae, audio_vae):
     del windows
     if len(images) != frames:
         raise ValueError("The preceding native clip has insufficient motion history.")
-    positive = MiniMaxH3AddGuide.execute(positive, latent, 0, vae=vae, image=images).result[0]
+    positive = MiniMaxH3AddGuide.execute(positive, latent, frame_idx, vae=vae, image=images).result[0]
     del images
     if audio is not None:
-        positive = MiniMaxH3AddGuide.execute(positive, latent, 0, audio_vae=audio_vae, audio=audio).result[0]
-        # AddGuide creates a new audio-only keyframe. End its encoded steps at the first
-        # retained frame on H3's 40 Hz grid, independently of the picture guide at zero.
-        end_step = round(frames * FRAME_RESCALE)
+        positive = MiniMaxH3AddGuide.execute(positive, latent, frame_idx, audio_vae=audio_vae, audio=audio).result[0]
+        # End the audio-only guide at the first retained frame on H3's 40 Hz grid.
+        end_step = round((frame_idx + frames) * FRAME_RESCALE)
         for _, metadata in positive:
             guide = metadata["minimax_keyframes"][-1]
             guide["resolved_frame_index"] = (end_step - guide["audio_latent"].shape[-1]) / FRAME_RESCALE

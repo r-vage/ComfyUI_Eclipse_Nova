@@ -1,4 +1,4 @@
-# Review text during the current queue without rerunning its source.
+# Pause a running queue for prompt edits or a read-only preview.
 
 import hashlib
 import json
@@ -81,7 +81,7 @@ class Review:
 
 
 class ReviewBroker:
-    # Only text and per-queue tokens cross the worker/server thread boundary.
+    # Only display data and per-queue tokens cross the worker/server thread boundary.
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -102,15 +102,18 @@ class ReviewBroker:
     def decide(self, *, token, prompt_id, client_id, action, texts=None):
         if action not in {"continue", "cancel"}:
             raise ValueError("Choose Continue or Cancel.")
-        if action == "continue":
-            texts = validate_texts(texts)
         with self._lock:
             review = self._pending.get(token)
             if (review is None or review.action is not None or review.client_id != client_id
                     or review.packet["prompt_id"] != prompt_id):
                 return False
             if action == "continue":
-                validate_edits(review.packet["originals"], texts)
+                if review.packet.get("kind") in {"preview", "video"}:
+                    if texts is not None:
+                        raise ValueError("This preview is read-only. Continue sends the original values.")
+                else:
+                    texts = validate_texts(texts)
+                    validate_edits(review.packet["originals"], texts)
             review.action, review.texts = action, texts
             review.event.set()
         return True
@@ -128,7 +131,10 @@ class ReviewBroker:
                 from comfy.model_management import InterruptProcessingException
 
                 raise InterruptProcessingException()
-            return {**review.packet, "texts": review.texts, "status": "continued"}
+            result = {**review.packet, "status": "continued"}
+            if review.texts is not None:
+                result["texts"] = review.texts
+            return result
         finally:
             self.close(review)
 
@@ -136,7 +142,11 @@ class ReviewBroker:
 broker = ReviewBroker()
 
 
-def review_prompts(packet, hidden):
+def review_fingerprint(paused, hidden):
+    return getattr(hidden, "unique_id", False) if paused else False
+
+
+def wait_for_review(packet, hidden):
     from comfy.model_management import throw_exception_if_processing_interrupted
     from comfy_execution.utils import get_executing_context
     from server import PromptServer

@@ -109,6 +109,8 @@ def copy_saved_run(source, target):
             checkpoint["prompt_source_id"] = source_key(checkpoint)
             checkpoint["images"] = [media(name, f"reference_{index:05d}.npy")
                                     for index, name in enumerate(checkpoint["images"])]
+            if checkpoint.get("motion_source"):
+                checkpoint["motion_source"] = media(checkpoint["motion_source"], "motion.mp4")
             for name in ("audio", "conditioning_audio", "caption_audio"):
                 if checkpoint.get(name):
                     checkpoint[name]["file"] = media(checkpoint[name]["file"], f"input_{name}.npy")
@@ -171,6 +173,8 @@ def _publish_manifest(root, staged, action, backup):
     if manifest.get("checkpoint"):
         value = read_json_object(_contained_file(staged, manifest["checkpoint"]))
         value["images"] = [relative(name) for name in value["images"]]
+        if value.get("motion_source"):
+            value["motion_source"] = relative(value["motion_source"])
         for name in ("audio", "conditioning_audio", "caption_audio"):
             if value.get(name):
                 value[name]["file"] = relative(value[name]["file"])

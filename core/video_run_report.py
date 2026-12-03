@@ -3,8 +3,16 @@ import json
 
 from .video_run import _contained_file
 from .video_scene_transitions import transition_report
+from .video_source_guidance import (
+    FINAL_SOUNDTRACK,
+    H3_REFERENCES,
+    H3_VIDEO,
+    LTX_VIDEO,
+    is_guided,
+)
 from .video_timeline import (
     FRAME_PLAN_MODELS,
+    MODEL_BRANCH,
     MODELS,
     scene_image_report,
     shot_group_report,
@@ -15,6 +23,8 @@ _ROLE = "EclipseNova.videoRunLoader"
 
 
 def checkpoint_family(checkpoint):
+    if is_guided(checkpoint.get("plan")):
+        return checkpoint["plan"]["family"]
     if checkpoint.get("kind") == "clips":
         return MODELS[0]
     plan = checkpoint.get("plan")
@@ -41,8 +51,8 @@ def _preset_input(prompt, settings_link, family):
         return ""
     template = _mapping(settings.get("inputs")).get("template")
     node = source(template)
-    if node.get("class_type") == "Video Timeline Select [Eclipse Nova]" and family in MODELS:
-        branch = ("native", "segmented", "wan")[MODELS.index(family)]
+    if node.get("class_type") == "Video Timeline Select [Eclipse Nova]" and family in MODEL_BRANCH:
+        branch = MODEL_BRANCH[family]
         template = _mapping(node.get("inputs")).get(branch)
         node = source(template)
     if node.get("class_type") == "PrimitiveString":
@@ -119,6 +129,17 @@ def settings_text(root, manifest, checkpoint, *, loader=None):
              f"Loader preset · {loader.get('preset') or 'Not recorded'}",
              f"Model file · {loader.get('model') or 'Not recorded'}"]
     metadata = _mapping(_mapping(checkpoint.get("plan")).get("source_metadata"))
+    if is_guided(plan := checkpoint.get("plan")):
+        settings = plan["settings"]
+        strength = "" if settings["guide"] in H3_REFERENCES else f" · strength {settings['strength']:g}"
+        lines.append(f"Source guidance · {settings['guide']}{strength} · up to {settings['part_seconds']:g} s per render")
+        if settings.get("prepared_guide"):
+            lines.append(f"Prepared guide · {settings['prepared_guide']}")
+        lines.append(f"Audio mode · {settings.get('audio_mode', FINAL_SOUNDTRACK)}")
+        if plan["family"] == LTX_VIDEO:
+            lines.append(f"Control LoRA · {settings['ltx_lora']}")
+        elif plan["family"] == H3_VIDEO and settings["guide"] not in H3_REFERENCES:
+            lines.append(f"Control patch · {settings['h3_patch']}")
     if images := scene_image_report(metadata):
         lines.append(images)
     if isinstance(timing := metadata.get("shot_timing_report"), str) and timing:

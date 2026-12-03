@@ -120,18 +120,9 @@ def render_captions(
                     item["start"] = item["end"] = None
     data = validate_timing(data, text)
     clip_duration = clipped["waveform"].shape[-1] / rate
-    lines = shifted_lines(data, clip_duration, actual_start, timing_adjustment)
     log.msg("RenderLyricCaptions", f"Full audio: {full_duration:.3f}s; output: {clip_duration:.3f}s; sample-boundary start: {actual_start:.6f}s; analysis: {report['analysis_source']}; cache hit: {report['cache_hit']}.")
-    animated = settings.get("mode", "floating-words") in ANIMATED_MODES
-    full_schedule = animated or settings.get("line_max_words", 0) > 0
-    # Schedule against untouched full-song times. SRT alone uses clipped
-    # intervals; fades keep their phase and line splits keep their boundaries
-    # even when the trim starts halfway through a displayed phrase.
-    video, warnings = render_video(
-        clipped, caption_lines(data) if full_schedule else lines,
-        time_offset=actual_start - timing_adjustment if full_schedule else 0,
-        background=background, **settings,
-    )
+    video, lines, warnings = render_timed_video(
+        clipped, data, clip_duration, actual_start, timing_adjustment, background, settings)
     coverage = timing_coverage(data["lines"])
     if coverage["partial_lines"]:
         warnings.append("Partially timed lines preserve their supported caption bounds; unresolved words are not highlighted.")
@@ -158,3 +149,13 @@ def render_captions(
                 warnings=len(report["warnings"]))
     return (video, srt_text(lines), json.dumps(report, ensure_ascii=False, indent=2),
                          json.dumps(data, ensure_ascii=False, indent=2), text)
+
+
+def render_timed_video(audio, timing, duration, start, adjustment, background, settings):
+    lines = shifted_lines(timing, duration, start, adjustment)
+    # Fades and phrase splits follow the full song even when a clip starts mid-line.
+    full_schedule = settings.get("mode", "floating-words") in ANIMATED_MODES or settings.get("line_max_words", 0) > 0
+    video, warnings = render_video(audio, caption_lines(timing) if full_schedule else lines,
+                                  time_offset=start - adjustment if full_schedule else 0,
+                                  background=background, **settings)
+    return video, lines, warnings

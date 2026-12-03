@@ -2,33 +2,19 @@
 
 ![Image Preview showing the actual sample image inside a resizable review panel](assets/nova-image-preview.png)
 
-**Show Any Stop** and **Image Preview** use the shared Eclipse
-Nova design in standard canvas and Nodes 2.0. Each has a collapsible **Mode** bar
-and a resizable preview. **Stop** defaults off.
+**Show Any Stop** displays values as text. **Image Preview** displays images and
+masks. Both provide a resizable preview in standard canvas and Nodes 2.0.
+**Play (▶)** on either node queues the node and its required upstream inputs.
+It also works inside subgraphs.
 
-**Play (▶)** and the existing **Stop (■)** toggle sit together on the right of
-Mode. When collapsed, only Play remains visible; the summary shows Stop's state.
-Expand Mode to change Stop. Play requests one native
-ComfyUI run of this node and its upstream dependencies. It works inside subgraphs
-and does not request downstream nodes, so Stop does not need to be enabled.
-Play leaves the Stop setting unchanged; any enabled Stop upstream still applies.
-Seeds on unrelated Nova nodes do not advance during a partial run.
+## Show Any Stop
 
-## Stop and cached results
+The four buttons share one always-visible row.
 
-Enable **Stop** to interrupt the current workflow after the node prepares and
-displays its result. Downstream nodes wait for a subsequent run.
-
-Queue again with unchanged inputs and settings: ComfyUI reuses the cached result
-and continues without another interruption. Changed inputs cause the node to run
-and stop again. Changing the Stop setting also counts as a configuration change.
-The nodes use ComfyUI's normal cache; clearing that cache or restarting ComfyUI
-means the next result must execute again.
-
-Disable **Stop** for ordinary display and passthrough. Stop does not delete queued
-jobs, and collapsing the Mode bar does not change its setting.
-
-## Show Any
+- Enable **⏸ Pause** before queueing to inspect the incoming value while the run waits. Pause defaults off. Previously saved workflows with **Stop** enabled open with Pause enabled.
+- Click **▶ Continue** to pass the original values downstream in the same run. ComfyUI can reuse the approval on a later queue with unchanged inputs.
+- Click **■ Cancel run** to end the waiting run. Other queued jobs keep their place. ComfyUI’s interrupt button also works.
+- Click **▶ Play** at the right to queue a new run through this node. When a run is waiting here, **Continue** resumes it.
 
 Connect any value to **anything**. The read-only text area displays strings,
 numbers, lists, dictionaries and tensor information. Multiple input values are
@@ -44,6 +30,10 @@ Connect an IMAGE or MASK to **image | mask**. Masks display as grayscale: 0 is
 black, 1 is white, and intermediate values remain gray. The output socket follows
 the connected type, forwarding images as IMAGE and masks as MASK.
 
+Its collapsible **Mode** bar holds **Play** and the **Stop** toggle. Stop defaults
+off. Enable it to interrupt after displaying a changed image. Queue again with
+the same inputs to continue from ComfyUI’s cached result.
+
 A single frame fills the available preview area
 while keeping its aspect ratio. Multiple frames appear in the existing adaptive
 grid. Click a thumbnail to inspect a frame, use left/right arrows to navigate,
@@ -58,9 +48,9 @@ forwarded data. Both image and mask batches support the same grid and Stop contr
 
 ## Workflow state and subgraphs
 
-Stop and the collapsed Mode bar are saved with the workflow. Cloned nodes keep
-independent settings. Switching between standard canvas and Nodes 2.0 keeps the
-same controls and current preview.
+The workflow saves each node’s Pause or Stop setting and the Image Preview bar’s
+expanded state. Cloned nodes keep independent settings. Reopening a workflow
+in the same browser session reconnects Show Any Stop to its waiting run.
 
 Inside a subgraph, use the subgraph's **DOM previews** menu to expose the text or
 image preview on its parent node, as with the existing DOM display nodes.

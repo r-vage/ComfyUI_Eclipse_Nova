@@ -1,5 +1,4 @@
 # Native H3 text, reference and first-last-image clips with an optional soundtrack.
-import math
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import pairwise
@@ -12,8 +11,6 @@ from .minimax_h3_prompt_blend import transition_clip
 from .minimax_h3_segment_plan import (
     aligned_h3_length,
     audio_shape,
-    is_h3_frame_count,
-    parse_manual_transition_times,
 )
 from .video_scene_transitions import previous_influence
 
@@ -53,15 +50,6 @@ class H3ClipPlan:
     # V2 resolves image assignment independently of scene/technical split indices.
     soundtrack_only: bool = False
     source_metadata: dict | None = None
-
-
-def _text(value):
-    # A single-scene analysis has no next-part list; Join returns None for it.
-    if value is None:
-        return ""
-    if not isinstance(value, str):
-        raise TypeError("Clip prompts and cut times must be text.")
-    return value
 
 
 def _plan_report(clips, total, source):
@@ -116,72 +104,6 @@ def prepare_reference_plan(plan, mode):
     return replace(plan, clips=tuple(clips), report=report, part_prompts=None, explicit_cuts=None, max_clip_frames=None)
 
 
-def plan_clips(duration, max_clip_frames, cut_times, prompt, first_prompt,
-               next_prompts, audio=None, reference_video=None, *, reference_mode="first_and_last"):
-    if not is_h3_frame_count(max_clip_frames):
-        raise ValueError("Max clip frames must be on H3's 17k+5 grid, from 124 to 362.")
-    if not math.isfinite(duration) or duration <= 0:
-        raise ValueError("Duration must be positive and finite.")
-    source = "H3-generated audio"
-    reference_duration = None
-    if audio is None and reference_video is not None:
-        from .video_stream import video_frame_source
-
-        reference = video_frame_source(reference_video)
-        reference_duration = reference.timing.duration
-        has_audio = reference.has_audio and getattr(reference_video, "eclipse_source_has_audio", True)
-        audio = reference.audio() if has_audio else None
-        if audio is not None:
-            source = "reference video audio"
-    elif audio is not None:
-        source = "loaded audio"
-    if audio is not None:
-        waveform, rate = audio_shape(audio)
-        if waveform.ndim != 3 or waveform.shape[0] != 1 or waveform.shape[1] not in (1, 2) or not waveform.shape[-1]:
-            raise ValueError("Audio must contain a nonempty [1, mono or stereo, samples] waveform.")
-        seconds = Fraction(waveform.shape[-1], rate)
-        # A reference's frame timeline is authoritative, including silent tails.
-        if reference_duration is not None:
-            seconds = reference_duration
-    else:
-        seconds = reference_duration if reference_duration is not None else Fraction(str(duration))
-    total = max(1, math.ceil(seconds * FPS))
-    requested_times = _text(cut_times).strip()
-    parsed = parse_manual_transition_times(requested_times, 1, 2**63 - 1)
-    all_cuts = parsed[1] if parsed else []
-    cuts = [frame for frame in all_cuts if frame < total]
-    parts = [_text(first_prompt).strip(), *[line.strip() for line in _text(next_prompts).splitlines() if line.strip()]]
-    automatic_scenes = not requested_times and len(parts) > 1
-    if automatic_scenes:
-        if len(parts) > total:
-            raise ValueError("The selected duration must provide at least one frame per scene prompt.")
-        # Untimed scene descriptions share the total duration. Capacity splits
-        # below keep their scene number, prompt and reference-image assignment.
-        cuts = [index * total // len(parts) for index in range(1, len(parts))]
-        all_cuts = cuts
-    prompt = _text(prompt)
-    clips = []
-    for part, (start, end) in enumerate(pairwise([0, *cuts, total])):
-        specific = parts[part] if part < len(parts) else ""
-        text = " ".join(value.strip() for value in (prompt, specific) if value.strip())
-        for position in range(start, end, max_clip_frames):
-            keep = min(max_clip_frames, end - position)
-            clips.append(H3Clip(position, keep, aligned_h3_length(keep), part, text))
-    report = _plan_report(clips, total, source)
-    if automatic_scenes:
-        report += f" Distributed {len(parts)} untimed scene prompts evenly across the selected duration."
-    if len(all_cuts) != len(cuts):
-        report += f" Ignored {len(all_cuts) - len(cuts)} cuts at or beyond the selected duration."
-    if len(clips) > len(cuts) + 1:
-        report += " Long parts are split into independent clips using the same part prompt."
-    if len(parts) > len(cuts) + 1:
-        report += " Extra part prompts beyond the selected duration are unused."
-    part_prompts = tuple(" ".join(value.strip() for value in (prompt, specific) if value.strip()) for specific in parts)
-    explicit_cuts = tuple(cuts) if requested_times else ()
-    return prepare_reference_plan(H3ClipPlan(tuple(clips), total, source, audio, report,
-        part_prompts=part_prompts, explicit_cuts=explicit_cuts, max_clip_frames=max_clip_frames), reference_mode)
-
-
 def clip_at(plan, index):
     if not isinstance(plan, H3ClipPlan):
         raise TypeError("Expected a MiniMax H3 Clip Plan.")
@@ -192,7 +114,7 @@ def clip_at(plan, index):
             or item.crop_start + item.keep > item.render):
         raise ValueError("The planned warmup and retained frames must fit the render window.")
     if item.crop_start and not plan.soundtrack_only:
-        raise ValueError("Clip warmup requires a native Clip Planner_v2 or H3 Prompt Plan_v2 plan.")
+        raise ValueError("Clip warmup requires a native H3 plan with a separate final soundtrack.")
     if (type(item.motion_frames) is not int or item.motion_frames not in (0, 1, 5, 22)
             or (item.motion_frames and (item.motion_frames != item.crop_start or item.start < item.motion_frames))):
         raise ValueError("The planned motion guide must fit the preceding frames and hidden warmup.")
@@ -234,7 +156,7 @@ def clip_conditioning(plan, index, clip, vae, width, height, seed,
 
     item = clip_at(plan, index)
     if not plan.soundtrack_only and reference_mode == "first_middle_first" and len({item.part for item in plan.clips}) < 3:
-        raise ValueError("FMF needs three planned scenes. Select first_middle_first in Clip Planner or Video Loop Start before conditioning.")
+        raise ValueError("FMF needs three planned scenes. Select first_middle_first in Video Loop Start before conditioning.")
     if plan.soundtrack_only:
         frames = flatten_images(images)
         if item.image_index is not None and not 0 <= item.image_index < len(frames):

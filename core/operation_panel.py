@@ -87,11 +87,6 @@ def validate_configuration(raw, spec):
             and isinstance(config.get("parameters"), dict)):
         for key, default in STYLE_DEFAULTS.items():
             config["parameters"].setdefault(key, default)
-    if (spec["kind"] == "wan_planner" and isinstance(config, dict)
-            and config.get("version") == 1 and config.get("kind") == "wan_planner"
-            and isinstance(config.get("parameters"), dict)
-            and set(config["parameters"]) == set(spec["fields"]) - {"warmup_seconds"}):
-        config["parameters"]["warmup_seconds"] = 0.0
     if (spec["kind"] == "transcribe" and isinstance(config, dict)
             and config.get("version") == 1 and config.get("kind") == "transcribe"
             and isinstance(config.get("parameters"), dict)):

@@ -17,7 +17,7 @@ class RvVideo_PartPromptEditor(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="Part Prompt Editor [Eclipse Nova]", display_name="Part Prompt Editor",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.TEXT.value,
             description="Follow the resolved prompt for each part of a new render. Read a selected saved run or backup to edit its prompts for Resume or Update selected run. Reset editor clears the displayed prompts and pending edits.",
             inputs=[io.String.Input("run_path", optional=True, force_input=True, lazy=True,
                                    tooltip="Connect Load Video Run's run_path directly or through Get/Set. Read selected run reloads saved prompt text and clears pending edits."),

@@ -2,14 +2,20 @@
 import math
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, nullcontext
+from itertools import islice
 
 import torch
 from comfy import model_management, utils
+from comfy_api.latest import Input
 from PIL import Image, ImageEnhance, ImageFilter
 
 from . import image_adjustment_effects as effects
+from .cache_artifacts import record_artifacts
+from .frame_timeline import FrameTimeline, append_frames
 from .image_adjustments_configuration import (
     EXTERNAL_FACTOR,
+    group_defaults,
     selected_path,
     validate_configuration,
 )
@@ -123,28 +129,24 @@ def _rgb(image):
     return sanitize(rgb.expand(-1, -1, -1, 3) if rgb.shape[-1] == 1 else rgb)
 
 
-def _model_backend(path, frames):
+def _model_backend(path, sizes):
     from .video_upscale import PyTorchUpscaler
 
-    return PyTorchUpscaler(path, max(frame.shape[2] for frame in frames), max(frame.shape[1] for frame in frames), 1, "auto", 512)
+    return PyTorchUpscaler(path, max(w for w, _, _ in sizes), max(h for _, h, _ in sizes), 1, "auto", 512)
 
 
 @torch.inference_mode()
-def execute_configuration(image, raw, image_ref=None, upscale_by=None):
-    model_management.throw_exception_if_processing_interrupted()
-    config = validate_configuration(raw)
-    frames = flatten_images(image)
-    _check_images(frames, "Image adjustments")
+def _adjusted_frames(frames, count, sizes, config, image_ref, external, limit):
     scale, match = config["scale"], config["color_match"]
-    external = unwrap_value(upscale_by) if scale else None
-    if external is not None:
-        require_number(external, EXTERNAL_FACTOR)
-    references = flatten_images(image_ref) if match and match["strength"] else []
-    if match and match["strength"]:
+    matching = bool(match and match["strength"])
+    references = flatten_images(image_ref) if matching else []
+    if references:
         _check_images(references, "Color match reference")
+    use_source = matching and not references
+    fixed_ref = _rgb(references[0]) if references and match["pairing"] == "first" else None
     lut = effects.load_lut(selected_path("luts", config["grade"]["lut"])) if config["grade"]["lut"] and config["grade"]["strength"] else None
     backend = None
-    progress = utils.ProgressBar(len(frames) * 7)
+    progress = utils.ProgressBar(count * 7)
     done = 0
 
     @torch.inference_mode()
@@ -155,9 +157,9 @@ def execute_configuration(image, raw, image_ref=None, upscale_by=None):
             rgb = soften(rgb, config["soften"])
         elif index == 1 and scale:
             rgb, alpha = scale_image(rgb, alpha, scale, external, backend)
-        elif index == 2 and match and match["strength"]:
-            ref = references[min(frame_index, len(references) - 1)] if match["pairing"] == "frames" else references[0]
-            rgb = match_color(rgb, _rgb(ref), match["method"], match["strength"])
+        elif index == 2 and matching and (frame_index > 0 or not use_source):
+            ref = fixed_ref if fixed_ref is not None else _rgb(references[min(frame_index, len(references) - 1)])
+            rgb = match_color(rgb, ref, match["method"], match["strength"])
         elif index == 3:
             rgb = color_and_detail(rgb, config["color"], config["detail"], config["processing"]["detail_enhance"])
         elif index == 4:
@@ -173,9 +175,18 @@ def execute_configuration(image, raw, image_ref=None, upscale_by=None):
             rgb = effects.apply_film_grain(rgb, finish["grain"], finish["grain_size"], finish["grain_color"])
         return frame_index, rgb, alpha
 
-    def prepare(index):
-        frame = frames[index]
-        return index, _rgb(frame), frame[..., 3:4].detach().cpu().float() if frame.shape[-1] == 4 else None
+    def prepare(index, frame):
+        nonlocal fixed_ref
+        frame = torch.as_tensor(frame)
+        if frame.ndim == 3:
+            frame = frame.unsqueeze(0)
+        if frame.dtype == torch.uint8:
+            frame = frame.float().div_(255)
+        rgb = _rgb(frame)
+        if use_source and index == 0:
+            # Keep the decoded colors before any effect, for this entire clip.
+            fixed_ref = rgb.clone()
+        return index, rgb, frame[..., 3:4].detach().cpu().float() if frame.shape[-1] == 4 else None
 
     def advance(count):
         nonlocal done
@@ -186,38 +197,109 @@ def execute_configuration(image, raw, image_ref=None, upscale_by=None):
         _, rgb, alpha = item
         return torch.cat((rgb, alpha), dim=-1) if alpha is not None else rgb
 
+    iterator = iter(frames)
     try:
         if scale:
             # Validate final dimensions before loading a model or allocating its output.
-            for frame in frames:
-                target = target_dimensions((frame.shape[2], frame.shape[1]), scale, external)
+            for width, height, channels in sizes:
+                target = target_dimensions((width, height), scale, external)
                 if target is not None:
-                    check_resize_memory(*target, channels=frame.shape[-1])
+                    check_resize_memory(*target, channels=channels, batch=min(limit, count))
             if scale["model"]:
-                backend = _model_backend(selected_path("upscale_models", scale["model"]), frames)
-        if config["processing"]["per_frame"]:
-            output = []
-            for frame_index in range(len(frames)):
-                item = prepare(frame_index)
+                backend = _model_backend(selected_path("upscale_models", scale["model"]), sizes)
+        workers = min(limit, count, os.cpu_count() or 1, 4) if config["processing"]["cpu_threads"] else 1
+        # GPU/model stages remain serial. Reference pairing spans every batch.
+        indexed = enumerate(iterator)
+        with ThreadPoolExecutor(max_workers=workers) if workers > 1 else nullcontext() as pool:
+            while items := [prepare(i, frame) for i, frame in islice(indexed, limit)]:
                 for index in range(7):
-                    item = stage(item, index)
-                    advance(1)
-                output.append(finish(item))
-        else:
-            items = [prepare(index) for index in range(len(frames))]
-            workers = min(len(frames), os.cpu_count() or 1, 4) if config["processing"]["cpu_threads"] else 1
-            # GPU/model stages remain serial. Only independent CPU work is parallel.
-            with ThreadPoolExecutor(max_workers=workers) as pool:
-                for index in range(7):
-                    if workers > 1 and (index in (3, 5) or (index == 2 and match and match["method"] in CPU_METHODS)):
+                    if pool and (index in (3, 5) or (index == 2 and match and match["method"] in CPU_METHODS)):
                         items = list(pool.map(lambda item, index=index: stage(item, index), items))
                     else:
                         items = [stage(item, index) for item in items]
                     advance(len(items))
-            output = [finish(item) for item in items]
+                for item in items:
+                    yield finish(item)
+                del items, item
     finally:
         if backend is not None:
             backend.close()
+        if close := getattr(iterator, "close", None):
+            close()
+
+
+def _neutral(config):
+    match, grade, finish = config["color_match"], config["grade"], config["finish"]
+    return (not any(config[key] for key in ("soften", "scale", "sharpen"))
+            and not (match and match["strength"]) and not config["processing"]["detail_enhance"]
+            and all(config[key] == group_defaults(key) for key in ("color", "detail"))
+            and not grade["solarize"] and not (grade["lut"] and grade["strength"])
+            and not any(finish[key] for key in ("vignette", "aberration", "grain")))
+
+
+def _adjust_media(media, config, image_ref, external, limit):
+    if _neutral(config):
+        return media
+    if isinstance(media, FrameTimeline):
+        sizes = [(media.width, media.height, media.channels)]
+        result = None
+        try:
+            with closing(_adjusted_frames(media, len(media), sizes, config, image_ref, external, limit)) as frames:
+                for chunk in media.chunks:
+                    remaining = chunk.count
+                    while remaining:
+                        count = min(remaining, limit)
+                        pixels = next(frames) if count == 1 else torch.cat(list(islice(frames, count)))
+                        result = append_frames(pixels, media.fps, result, generation_seed=chunk.seed)
+                        del pixels
+                        remaining -= count
+        except BaseException:
+            if result is not None:
+                for chunk in result.chunks:
+                    chunk.owner.cleanup()
+            raise
+        record_artifacts(result, (chunk.path for chunk in result.chunks))
+        return result
+
+    from .video_stream import encode_processed_video, video_frame_source
+
+    source = video_frame_source(media, preserve_audio_format=True)
+    frames = _adjusted_frames(source.frames(), len(source.timing), [(source.width, source.height, 3)],
+                              config, image_ref, external, limit)
+    return encode_processed_video(media, source, frames, "EclipseAdjustments_")
+
+
+def _input_items(value):
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            yield from _input_items(item)
+    else:
+        yield value
+
+
+@torch.inference_mode()
+def execute_configuration(image, raw, image_ref=None, upscale_by=None):
+    model_management.throw_exception_if_processing_interrupted()
+    config = validate_configuration(raw)
+    scale = config["scale"]
+    external = unwrap_value(upscale_by) if scale else None
+    if external is not None:
+        require_number(external, EXTERNAL_FACTOR)
+    limit = 1 if config["processing"]["per_frame"] else config["processing"]["batch_size"]
+    if scale:
+        resizing = scale["target"] != "native" if external is None else external > 0
+        if scale["model"] or (scale["supersample"] and resizing):
+            limit = 1
+    items = list(_input_items(image))
+    for media_type in (Input.Video, FrameTimeline):
+        if any(isinstance(item, media_type) for item in items):
+            if not all(isinstance(item, media_type) for item in items):
+                raise ValueError("Connect images, native videos or frame timelines of one type.")
+            return [_adjust_media(item, config, image_ref, external, limit) for item in items]
+    frames = flatten_images(image)
+    _check_images(frames, "Image adjustments")
+    sizes = {(frame.shape[2], frame.shape[1], frame.shape[3]) for frame in frames}
+    output = list(_adjusted_frames(frames, len(frames), sizes, config, image_ref, external, limit))
     if was_input_batch(image) and all(frame.shape[1:] == output[0].shape[1:] for frame in output):
         return prepare_image_output(torch.cat(output), True)
     return output

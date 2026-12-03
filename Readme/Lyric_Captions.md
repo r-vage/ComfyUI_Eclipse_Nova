@@ -2,16 +2,16 @@
 
 ## Pipe version
 
-**Render Lyric Captions_v2 [Eclipse Nova]** has one PIPE input and one PIPE
+**Render Lyric Captions (Pipe)** has one PIPE input and one PIPE
 output. **IO Lyric Captions [Eclipse Nova]** assembles its inputs and extracts
-the results. The existing Render Lyric Captions node remains available.
+the results. **Render Lyric Captions** accepts audio and lyrics directly and returns video, SRT, report, timing JSON and cleaned lyrics.
 
 ```mermaid
 flowchart LR
     song[Original audio and optional vocals] --> inputs[IO Lyric Captions]
     reference[Original lyrics and timing] --> inputs
     edits[Optional corrected lyrics and timing] --> inputs
-    inputs --> render[Render Lyric Captions_v2]
+    inputs --> render["Render Lyric Captions (Pipe)"]
     render --> outputs[IO Lyric Captions]
     outputs --> preview[Preview Video / Save Video Data]
 ```
@@ -41,6 +41,7 @@ created before caption context was saved use their soundtrack from zero.
 | `trim_start`, `duration` | Override the excerpt in seconds; duration 0 uses the remainder of the recording. |
 | `seed` | Override the placement seed for repeatable floating captions. |
 | `video`, `srt`, `report` | Extract the rendered video, clip-relative subtitles and timing/rendering report. |
+| `caption_review` | Portable JSON containing the cleaned lyrics, full-song word timings, caption settings, excerpt start and placement seed used for this render. |
 
 The IO node keeps media, lyric/timing data, dimensions, FPS, trim and seed.
 Appearance, animation, fonts, glow and alignment choices stay in each renderer's
@@ -74,6 +75,35 @@ second IO node, or pass the pipe to another caption renderer with a different
 background. A blank-background timing preview and the final video can reuse the
 same timing. SRT timestamps are relative to the rendered clip; timing JSON stays
 on the original full-song clock.
+
+### Review on black and apply to finished footage
+
+**Apply Reviewed Lyric Captions** takes `caption_review` and the finished VIDEO
+or frame timeline. The test can run as soon as the song is available. The final
+node uses the saved words, timing, style and seed. It keeps the footage dimensions,
+individual frame timestamps and embedded audio, including on variable-frame-rate video. Connect clip-relative
+`audio` to supply a soundtrack for a frame timeline or replace the video audio.
+Its `srt` output follows the finished clip’s clock.
+
+For a video without lyrics in **Unified Video Timeline Nova.5**, leave
+**Review lyrics on black**, **Final lyric overlay** and **Use exported review JSON**
+off in **START HERE**. Video Loop Start accepts a blank review. On Resume or
+Update, a blank input keeps any review already stored with the run.
+
+To add lyrics, enable **Review lyrics on black** and **Final lyric overlay**.
+Edit the caption settings in the black test. Copy the displayed lyrics or
+full-song timing into the corresponding manual correction field, enable
+**Manual corrections**, and rerun the test. The workflow writes the review to
+`output/lyric_reviews/` before the black preview pauses. Choose **Continue**
+to start sampling with the reviewed captions, or **Cancel run** to make corrections.
+
+With **Disk** and **Keep in output** enabled, Video Loop Start also stores the
+review in the run checkpoint. To export after restarting ComfyUI, choose
+**Load saved run** and enable only **Final lyric overlay**. To reuse a test-only
+export, paste the JSON file’s contents into **Import caption review JSON** and
+enable **Use exported review JSON** with the black test off. Both routes skip
+transcription, word alignment and vocal separation. If the soundtrack is first
+generated during video sampling, the saved run supplies the audio for its first review.
 
 The themed panel retains the caption modes and sections described below.
 **Alignment & timing** also contains local **Trim start (s)** and **Duration (s)**
@@ -762,8 +792,8 @@ beyond the exported excerpt.
 For review, connect the rendered VIDEO to Preview Video and connect its output
 to Save Video with Generation Data. Preview Video's **Play (▶)** runs the caption
 branch up to the preview without starting downstream work. For review during
-normal queues, enable **Stop** in its Mode bar: the first queue publishes the
-preview and pauses; queue unchanged again to save. Changed content needs review again.
+normal queues, enable **Pause** before queueing. Watch the captions on the
+video, then choose **Continue** to save in the same run or **Cancel run** to make corrections.
 The renderer itself has no preview or review controls.
 
 ## Qualification and limits

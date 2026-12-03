@@ -17,7 +17,7 @@ class RvVideo_LoopCalc(OperationPanel, io.ComfyNode):
         return io.Schema(
             node_id="Loop Calculator [Eclipse Nova]",
             display_name="Loop Calculator",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_RUNS.value,
             inputs=[
                 io.Int.Input(
                     "total_frames",

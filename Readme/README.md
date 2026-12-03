@@ -13,7 +13,7 @@ folders. Nova nodes use `[Eclipse Nova]` IDs and the **🌒 Eclipse Nova** menu.
 | --- | --- |
 | [Node designs](Node_Design.md) | Neutral and colored palettes; theme editor with color pickers, preview, Save and Save As; custom JSON themes and saved node colors |
 | [Operation panels](Operation_Panels.md) | Compact image-batch, tile, timing, text and folder tools; connected value overrides |
-| [Previews and Stop](DOM_Previews.md) | Show Any Stop, image/mask previews, resizable output and continuation when reviewed inputs are unchanged |
+| [Previews and review controls](DOM_Previews.md) | Pause and continue the current run in Show Any Stop, preview images and masks, or run up to either node |
 | [Media tools](Media_Tool_Panels.md) | Image Convert, Crop by Mask and System Audio Recorder panels |
 
 ## Prompts and text
@@ -75,9 +75,9 @@ image metadata.
 | [Image Timeline Video](Image_Timeline_Video.md) | PIPE renderer and IO, manual image slots or Image Selector, per-image crop/blending and selected metadata, even/quiet-gap/manual timing for captions or saving |
 | [Upscale Video](Upscale_Video.md) | Integrated model selection, bounded frame batches, source timing and audio |
 | [Save Video with Generation Data](Save_Video_Data.md) | IMAGE/VIDEO/timeline saving, output and encoding controls, trim/loop behavior and metadata |
-| [Lyric Captions](Lyric_Captions.md) | PIPE renderer and IO slots, shared transcription, optional wording/timing corrections and caption controls |
+| [Lyric Captions](Lyric_Captions.md) | Black preview, lyric and timing corrections, saved reviews and final overlay |
 | [Frame timelines](Frame_Timeline.md) | RAM/disk append/trim, saved runs, H3 resume from a part, sampling seeds and preview/export |
-| [MiniMax H3 planning](MiniMax_H3_Audio_Planner.md) | Segmented audio planning, manual cuts and global/first-part/next-part prompts under **Eclipse Nova → MiniMax** |
+| [MiniMax H3 planning](MiniMax_H3_Audio_Planner.md) | Video Timeline Planner with Audio Plan Step and Segmented Conditioning for H3 lip-sync |
 | [MiniMax H3 native clips](MiniMax_H3_Clips.md) | Text, visual-reference and first/last-image generation, optional loaded/reference/generated audio and disk VIDEO loops |
 
 ## Character workflows

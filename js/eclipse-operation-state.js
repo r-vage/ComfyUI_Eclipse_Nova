@@ -19,9 +19,6 @@ export class OperationState {
                 if (spec.fields[key] && !Object.hasOwn(c.parameters, key)) c.parameters[key] = spec.fields[key].default;
             }
         }
-        if (spec.kind === 'wan_planner' && c?.version === 1 && c.kind === spec.kind
-            && hasFields(c.parameters, Object.keys(spec.fields).filter(key => key !== 'warmup_seconds'))
-            && Object.hasOwn(spec.fields, 'warmup_seconds')) c.parameters.warmup_seconds = 0;
         if (spec.kind === 'transcribe' && c?.version === 1 && c.kind === spec.kind
             && c.parameters && typeof c.parameters === 'object' && !Array.isArray(c.parameters)) {
             for (const [key, value] of [['stop', false], ['word_timing', 'whisper']]) {

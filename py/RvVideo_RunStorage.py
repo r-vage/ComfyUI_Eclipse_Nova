@@ -24,7 +24,7 @@ class RvVideo_RunStorage(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="Video Run Storage [Eclipse Nova]", display_name="Video Run Storage",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_RUNS.value,
             description="One storage control for frame timelines and native video clips. Disk off keeps decoded parts in CPU RAM. Disk on uses temporary files or persistent run folders. Preview/export still create video files in all modes.",
             inputs=[io.Combo.Input("run_mode", options=list(RUN_MODES), default="New run",
                         tooltip="Update selected run replaces one saved part in the same folder and backs up the previous version. Requires Disk + Keep in output. Choose its one-based Restart part number; all other saved parts are kept. Resume generates from Restart part onward in a new folder. Load saved run exports the selected current version or backup without sampling."),
@@ -56,7 +56,7 @@ class RvVideo_LoadRun(io.ComfyNode):
         runs = [path for path in available_video_runs() if path != NO_SAVED_RUNS]
         return io.Schema(
             node_id="Load Video Run [Eclipse Nova]", display_name="Load Video Run",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_RUNS.value,
             description="Reload a completed or partially completed saved run without models, reference analysis or sampling. Uses relative paths so the entire run folder can move. Original files are never owned or deleted by this loader.",
             inputs=[io.Combo.Input("saved_run", options=[_NO_RUN, *runs], default=_NO_RUN,
                         tooltip="Select a saved run under ComfyUI output or choose None to clear the selection. Refresh runs keeps a selection that still exists and switches to None if it was moved or deleted."),
@@ -109,7 +109,7 @@ class RvVideo_RunGate(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="Video Run Gate [Eclipse Nova]", display_name="Video Run Gate",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_RUNS.value,
             description="Skip an independent output and its dependencies while disabled. Use prepare for fresh source/analysis/planning outputs, generate for new or resumed rendering, or Video Loop Start's render output for per-part previews.",
             is_input_list=True,
             inputs=[io.AnyType.Input("value", optional=True, lazy=True, tooltip="Source feeding a preview, report or save node. Its upstream nodes are skipped when generate is false. A muted or absent optional source passes None while enabled."),
@@ -148,7 +148,7 @@ class RvVideo_RunInfo(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="Video Run Info [Eclipse Nova]", display_name="Video Run Info",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_RUNS.value,
             description="Read dimensions and timing from the actual selected run, independently of generation settings. Report each retained part's frame range for review and future edits.",
             inputs=[io.AnyType.Input("source", tooltip="Selected generated or loaded frame timeline/VIDEO. Reads metadata without decoding the full video.")],
             outputs=[io.Float.Output("fps"), io.Int.Output("width"), io.Int.Output("height"),

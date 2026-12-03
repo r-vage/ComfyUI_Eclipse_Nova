@@ -10,6 +10,7 @@ from .image_helpers import flatten_images, unwrap_value
 from .logger import log
 from .minimax_h3_segment_plan import (
     audio_shape,
+    fit_h3_vae_audio,
     segment_reference_count,
     validate_segment_plan,
 )
@@ -24,6 +25,7 @@ def resolve_segment(
     image_batch,
     previous_frames=None,
     timeline=None,
+    audio_vae=None,
 ):
     plan_value, tasks = validate_segment_plan(unwrap_value(plan))
     task_index = unwrap_value(task_index, 0)
@@ -98,6 +100,8 @@ def resolve_segment(
         )
     audio_slice["waveform"] = sliced_waveform
     audio_slice["sample_rate"] = sample_rate
+    if audio_vae is not None:
+        audio_slice = fit_h3_vae_audio(audio_slice, task["render_frames"], audio_vae)
 
     start_index = task["start_guide_frame_index"]
     endpoint_index = task["endpoint_frame_index"]

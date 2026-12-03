@@ -2,11 +2,20 @@
 from comfy_api.latest import io
 
 from ..core import CATEGORY
+from ..core.h3_guidance_template import load_template, template_revision
 from ..core.image_helpers import flatten_images, unwrap_value
 from ..core.loop import missing_input
 from ..core.minimax_h3_clips import CLIP_PLAN_TYPE, clip_at, clip_conditioning
 from ..core.minimax_h3_prompts import segment_prompt
 from ..core.video_scene_transitions import TRANSITIONS_TYPE
+from ..core.video_source_guidance import (
+    AUDIO_MODELS,
+    GUIDANCE_TYPE,
+    GUIDE_AUDIO,
+    GUIDED_MODELS,
+    H3_VIDEO,
+    MODEL_AUDIO,
+)
 from ..core.video_timeline import (
     AUTO_SHOT_TIMINGS,
     DEFAULT_GAP_SEARCH_SECONDS,
@@ -15,15 +24,17 @@ from ..core.video_timeline import (
     IMAGE_ASSIGNMENTS,
     MAX_GROUP_SECONDS,
     MIN_GROUP_SECONDS,
+    MODEL_BRANCH,
     MODELS,
     SHOT_MODES,
+    TIMELINE_MODELS,
     TIMELINE_TYPE,
     model_path,
     plan_timeline,
 )
-from ..core.wan_timeline import WAN_KIND, resolve_wan_part, wan_parts
+from ..core.wan_timeline import WAN_KIND, resolve_wan_part, wan_motion_frames, wan_parts
 
-_CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO.value
+_CATEGORY = CATEGORY.MAIN.value + CATEGORY.VIDEO_TIMELINE.value
 
 
 def _optional_prompts(values):
@@ -67,16 +78,19 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(node_id="Video Timeline Planner [Eclipse Nova]", display_name="Video Timeline Planner",
             category=_CATEGORY, is_input_list=True,
-            inputs=[io.Combo.Input("model", options=list(MODELS)), io.Combo.Input("duration_source", options=list(DURATIONS)),
+            inputs=[io.Combo.Input("model", options=list(TIMELINE_MODELS)), io.Combo.Input("duration_source", options=list(DURATIONS)),
                     io.Float.Input("seconds", default=5, min=-1, max=86400, step=0.1,
                                    tooltip="With reference video, keep up to this many seconds per clip or in total. Use −1 for the available footage."),
                     io.Combo.Input("guidance", options=list(GUIDES),
-                                   tooltip="H3 uses the scene image as its first frame, first and last keyframes, or an active reference. WAN uses one reference per scene."),
+                                   tooltip="Native H3 and H3 lip-sync use this image mode. InfiniteTalk uses one image per scene. For video-to-video choose the driving control on Video Source Guidance."),
                     io.Int.Input("h3_capacity", default=362, min=124, max=362, step=17),
                     io.Int.Input("wan_context", default=81, min=5, max=4097, step=4),
-                    io.Int.Input("wan_overlap", default=9, min=1, max=33),
-                    io.Float.Input("opening_warmup", default=0., min=0., max=10., step=.1, tooltip="Hidden opening frames for H3 FL guidance, in seconds."),
-                    io.Float.Input("warmup", default=0., min=0., max=10., step=.1),
+                    io.Int.Input("wan_overlap", default=9, min=1, max=33,
+                                 tooltip="Motion frames carried into each WAN extension. An early cut uses a shorter available motion tail until enough frames have accumulated."),
+                    io.Float.Input("opening_warmup", default=0., min=0., max=10., step=.1,
+                                   tooltip="Hidden opening seconds for H3 endpoint guidance and H3 video to video. Video to video holds the opening source pose until the visible footage starts."),
+                    io.Float.Input("warmup", default=0., min=0., max=10., step=.1,
+                                   tooltip="Hidden seconds for later H3 renders or WAN scene transitions. H3 video to video carries the preceding motion across technical splits and holds the incoming pose at a new shot."),
                     io.Int.Input("skip_tail_frames", default=0, min=0, max=4096,
                                  tooltip="Skip a final technical continuation retaining at most this many visible frames. Zero preserves full duration."),
                     io.String.Input("global_prompt", default="", multiline=True),
@@ -84,8 +98,8 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
                     io.String.Input("cut_times", default="", tooltip="Comma-separated cut times in source seconds when using video, otherwise in output seconds."),
                     io.Video.Input("reference_video", optional=True), io.Image.Input("images", optional=True),
                     io.Audio.Input("timing_audio", optional=True, lazy=True, tooltip="Duration for Audio track length. Native H3 can also use this track for automatic quiet-gap timing when there is no final soundtrack."),
-                    io.Audio.Input("conditioning_audio", optional=True, lazy=True, tooltip="Vocal guide for lip-sync. Excess is trimmed and missing time padded with silence."),
-                    io.Audio.Input("soundtrack", optional=True, tooltip="Final recording. A short excerpt repeats to fit. Native H3 generates sound when disconnected."),
+                    io.Audio.Input("conditioning_audio", optional=True, lazy=True, tooltip="Guide for lip-sync and source-guided H3/LTX when Guide with conditioning track is selected. Short recordings are padded with silence."),
+                    io.Audio.Input("soundtrack", optional=True, lazy=True, tooltip="Final recording. A short excerpt repeats to fit. Generate model audio in Video Source Guidance uses the H3/LTX model's own sound."),
                     io.String.Input("analysis_opening", optional=True, force_input=True,
                                     tooltip="Separate first direction from Scene Analysis to H3. A Wildcard Processor list already begins at scene 1."),
                     io.Combo.Input("image_assignment", optional=True, options=list(IMAGE_ASSIGNMENTS), default=IMAGE_ASSIGNMENTS[0],
@@ -103,7 +117,9 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
                                    default=DEFAULT_GAP_SEARCH_SECONDS, min=0, max=30, step=0.1,
                                    tooltip="Seconds on either side of each automatic target to search. A gap needs at least 0.5 s of low activity and 0.2 s of resumed activity."),
                     io.Audio.Input("activity_audio", display_name="Activity audio", optional=True, lazy=True,
-                                   tooltip="Optional timing guide, such as isolated vocals aligned to the same excerpt. Used only for automatic quiet-gap timing. With this disconnected, lip-sync uses Conditioning track and Native H3 uses Final soundtrack or Duration track.")],
+                                   tooltip="Optional timing guide, such as isolated vocals aligned to the same excerpt. Used only for automatic quiet-gap timing. With this disconnected, lip-sync uses Conditioning track and Native H3 uses Final soundtrack or Duration track."),
+                    io.Custom(GUIDANCE_TYPE).Input("source_guidance", optional=True, lazy=True,
+                        tooltip="Video-to-video guide type, part duration and control adapters. Connect Video Source Guidance or use automatic defaults.")],
             outputs=[io.Custom(TIMELINE_TYPE).Output("timeline"), io.String.Output("scene_prompts", is_output_list=True,
                          tooltip="Initial generation text per scene or H3 shot group, in review order."),
                      io.Image.Output("scene_images", is_output_list=True, tooltip="One assigned image per original shot, paired with description_prompts."), io.String.Output("report"),
@@ -114,27 +130,46 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
             hidden=[io.Hidden.dynprompt, io.Hidden.unique_id])
 
     @classmethod
+    def fingerprint_inputs(cls, model=None, **_):
+        # A linked model selector is unresolved when ComfyUI checks cached inputs.
+        if missing_input(model) or unwrap_value(model) == H3_VIDEO:
+            return template_revision(load_template())
+        return None
+
+    @classmethod
     def check_lazy_status(cls, model, duration_source, timing_audio=None, conditioning_audio=None,
                           automatic_shot_timing=None, quiet_search_seconds=None, reference_video=None, cut_times=None,
-                          soundtrack=None, scene_prompts=None, analysis_opening=None, images=None, activity_audio=None, **_):
+                          soundtrack=None, scene_prompts=None, analysis_opening=None, images=None, activity_audio=None,
+                          source_guidance=None, **_):
         requested = []
         # ComfyUI passes (None,) for a pending link on a list-input node.
-        native = unwrap_value(model) == MODELS[0]
+        family = unwrap_value(model)
+        connected = cls.hidden.dynprompt.get_node(cls.hidden.unique_id)["inputs"]
+        if (family in GUIDED_MODELS and "source_guidance" in connected and missing_input(source_guidance)
+                and not isinstance(source_guidance, list)):
+            # Its audio mode determines which upstream recordings are actually required.
+            return ["source_guidance"]
+        native = family == MODELS[0] or family in GUIDED_MODELS
+        audio_mode = (unwrap_value(source_guidance).get("audio_mode")
+                      if family in AUDIO_MODELS and not missing_input(source_guidance) else None)
         gap_timing = (unwrap_value(automatic_shot_timing, AUTO_SHOT_TIMINGS[0]) != AUTO_SHOT_TIMINGS[0]
                       and unwrap_value(quiet_search_seconds, DEFAULT_GAP_SEARCH_SECONDS) > 0
                       and missing_input(reference_video) and (missing_input(cut_times) or not unwrap_value(cut_times, "").strip())
                       and (len(_optional_prompts(scene_prompts) or ()) + bool(unwrap_value(analysis_opening)) > 1
                            or len(flatten_images(images)) > 1))
-        connected = cls.hidden.dynprompt.get_node(cls.hidden.unique_id)["inputs"]
+        pending_soundtrack = ("soundtrack" in connected and missing_input(soundtrack) and not isinstance(soundtrack, list)
+                              and audio_mode != MODEL_AUDIO)
+        if pending_soundtrack:
+            requested.append("soundtrack")
         pending_stem = ("activity_audio" in connected and missing_input(activity_audio)
                         and not isinstance(activity_audio, list))
         if gap_timing and pending_stem:
             requested.append("activity_audio")
-        use_timing_track = (gap_timing and native and not pending_stem
+        use_timing_track = (gap_timing and native and not pending_stem and not pending_soundtrack
                             and missing_input(activity_audio) and missing_input(soundtrack))
         if missing_input(timing_audio) and (unwrap_value(duration_source) == DURATIONS[1] or use_timing_track):
             requested.append("timing_audio")
-        if not native and missing_input(conditioning_audio):
+        if (not native or audio_mode == GUIDE_AUDIO) and missing_input(conditioning_audio):
             requested.append("conditioning_audio")
         return [name for name in requested if name in connected]
 
@@ -168,7 +203,7 @@ class RvVideo_TimelineGenerationPrompts(io.ComfyNode):
                 io.String.Input("descriptions", optional=True, force_input=True,
                                 tooltip="One text per planned shot, in display order. Set Story clips to 1 on a SmartLLM writer after the planner. Leave disconnected to use the original scene directions."),
                 io.String.Input("sound_description", optional=True, force_input=True,
-                                tooltip="Native H3 only. Enter ambient sound as plain text, or use overall_soundscape: and non_diegetic_music: on separate lines. Each filled section overrides the corresponding scene audio after the visuals."),
+                                tooltip="Native H3 and H3 video to video. Enter ambient sound as plain text, or use overall_soundscape: and non_diegetic_music: on separate lines. Each filled section overrides the corresponding scene audio after the visuals."),
             ],
             outputs=[io.String.Output("prompts", is_output_list=True)],
             description="Place the global direction before the scene action. Native H3 preserves the writer's visual heading and shot cue when present. A plain single shot stays in prose. Soundscape and music follow the visuals. Grouped H3 lip-sync condenses long generated motion descriptions and cues vocal articulation in each performance shot. Its soundscape is N/A.")
@@ -202,27 +237,28 @@ class RvVideo_TimelineSelect(io.ComfyNode):
         return io.Schema(node_id="Video Timeline Select [Eclipse Nova]", display_name="Video Timeline Select",
             category=_CATEGORY, description="Request only the branch selected by the current or restored render plan.",
             inputs=[io.AnyType.Input("plan", tooltip="Resolved render plan or model_family from Video Timeline Planner or Load Video Run."), *[io.AnyType.Input(k, optional=True, lazy=True)
-                                               for k in ("native", "segmented", "wan")]],
+                                               for k in ("native", "segmented", "wan", "guided")]],
             outputs=[io.AnyType.Output("value")], hidden=[io.Hidden.dynprompt, io.Hidden.unique_id])
 
     @classmethod
     def check_lazy_status(cls, plan, **values):
-        key = ("native", "segmented", "wan")[MODELS.index(model_path(plan))]
+        key = MODEL_BRANCH[model_path(plan)]
         connected = cls.hidden.dynprompt.get_node(cls.hidden.unique_id)["inputs"]
         if key not in connected:
             raise ValueError(f"Connect or enable the {model_path(plan)} input of Video Timeline Select.")
         return [key] if values.get(key) is None else []
 
     @classmethod
-    def execute(cls, plan, native=None, segmented=None, wan=None):
-        return io.NodeOutput((native, segmented, wan)[MODELS.index(model_path(plan))])
+    def execute(cls, plan, native=None, segmented=None, wan=None, guided=None):
+        branches = {"native": native, "segmented": segmented, "wan": wan, "guided": guided}
+        return io.NodeOutput(branches[MODEL_BRANCH[model_path(plan)]])
 
 
 class RvVideo_TimelineNativeConditioning(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="Video Timeline Native Conditioning [Eclipse Nova]",
-            display_name="Video Timeline Native Conditioning", category=_CATEGORY,
+            display_name="Video Timeline Native Conditioning", category=CATEGORY.MAIN.value + CATEGORY.MINIMAX.value,
             inputs=[io.Custom(CLIP_PLAN_TYPE).Input("plan"), io.Int.Input("index", force_input=True),
                     io.Clip.Input("clip"), io.Vae.Input("vae"), io.Int.Input("width", force_input=True),
                     io.Int.Input("height", force_input=True), io.Image.Input("images", optional=True),
@@ -244,7 +280,7 @@ class RvVideo_TimelineWanStep(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         return io.Schema(node_id="Video Timeline WAN Step [Eclipse Nova]", display_name="Video Timeline WAN Step",
-            category=_CATEGORY,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_WAN.value,
             inputs=[io.Custom(WAN_KIND).Input("plan"), io.Int.Input("index", force_input=True),
                     io.Image.Input("images"), io.AnyType.Input("previous", optional=True),
                     io.Combo.Input("blend_mode", options=["linear", "pyramid"])],
@@ -256,5 +292,6 @@ class RvVideo_TimelineWanStep(io.ComfyNode):
     def execute(cls, plan, index, images, previous=None, blend_mode="linear"):
         step = resolve_wan_part(plan, index, images, previous, blend_mode)
         part = wan_parts(plan)[index]
-        return io.NodeOutput(*step, plan["context_length"], plan["overlap_frames"],
+        motion_frames = wan_motion_frames(part["start_frame"], plan["overlap_frames"])
+        return io.NodeOutput(*step, plan["context_length"], motion_frames,
                              segment_prompt("", part["image_index"], plan=plan, task=part))

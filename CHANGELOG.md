@@ -1,5 +1,137 @@
 # Changelog
 
+## 2026-12-03
+
+### Version: 1.1.0
+
+- **Feat (New)**
+  - Apply Reviewed Lyric Captions overlays a black test’s reviewed words, timing, styling and placement seed on finished footage at its own dimensions and per-frame timestamps, including variable frame rates. IO Lyric Captions exposes the portable review JSON. Video Loop Start stores a supplied review before sampling. A blank input allows caption-free runs and preserves any saved review on Resume or Update.
+- **Feat**
+  - Image Filter Adjustments Advanced accepts images, native video and exact frame timelines. Video grading retains frame timing and audio. Color match uses the first frame across batches or a connected reference. LUTs share the same frame order, and model upscaling or supersampled resizing uses one frame at a time.
+  - Video Source Guidance and Video Timeline Planner use source footage with H3 Ref2VA, H3 Fun ControlNet, LTX Union Control, WAN VACE and WAN SCAIL Preview. H3 Automatic uses motion outlines with a target picture or visual direction. With a target picture, H3 prompts ask for the same subject identity, clothing, background layout and lighting across shots while the source guides motion. The Edit H3 prompt template button lets users change that wording for new runs. Choose Reference footage for full-color edits. Cut detection also works with manual prompts.
+  - Video Source Guidance defaults to final soundtrack playback. H3 and LTX can also follow the selected conditioning track during sampling or generate their own soundtrack. Persistent runs retain the chosen mode and timed guides for prompt edits, part replacement and backup restoration.
+  - Video AIO Preprocessor exposes installed AIO Aux image preprocessors and their controls for video, processes bounded batches, and keeps frame timing and audio. Video Source Guidance accepts the prepared video directly, keeps the original footage for scene detection and timing, and saves the prepared frames for reuse. H3 Ref2VA accepts prepared edge, depth or pose maps without a ControlNet patch.
+  - Video Source Guidance can balance render parts within each source clip or across the full duration. The planner calculates the count from the retained frames and the active render and group limits. H3 video to video honors opening and later warmup, carries preceding rendered motion across technical splits and crops the lead-in on the audio and video clocks. Auto Detection and Cuts per second remain available for footage-driven edits.
+  - The Add Node menu groups video tools under Timeline, Scene, Runs & Loops, Captions, Guidance, MiniMax and WAN. Find Part Prompt Editor under Text and open Load, Preview and Save directly from Video.
+  - Show Any Stop and Preview Video share one row for Pause, Continue, Cancel run and Play. Read the value or watch the clip with its soundtrack while the run waits. Continue passes the original input downstream in the same run. Existing Stop settings carry over to Pause.
+- **Fix**
+  - MiniMax H3 Audio Plan Step can fit conditioning audio to the connected H3 audio VAE’s block size. The first sample stays aligned with the planned frame at every cut.
+  - Append Video Clip keeps generated audio on the cumulative video clock in memory. Repeated short parts retain every boundary sample.
+  - Video Timeline Planner requests source guidance only for guided video modes. A connected preprocessor can stay idle during lip-sync and image-driven runs.
+  - LTX Union Control uses the guide resolution declared by the loaded IC-LoRA, with half resolution for ref0.5 loaders that omit the metadata.
+  - Video AIO Preprocessor, Image Filter Adjustments Advanced and the lyric renderers rebuild missing temporary footage, including black lyric previews, when a cached run is used again.
+  - Video Timeline Planner keeps early WAN InfiniteTalk cuts at their planned frames. Extensions use a shorter motion history until the selected overlap is available, keeping each scene's prompt, image and vocal timing aligned.
+  - Mode Bridge Get immediately applies the selected Set’s current mode to connected nodes, including nodes wired later. Reopening a workflow also restores an already-disabled branch whose Gets were saved active.
+- **Refactor**
+  - Append Video Clip, Dual Seed, H3 Image Inputs and Scene Source Boundaries now use their standard display names. Render Lyric Captions (Pipe) identifies the PIPE renderer. All five keep their serialized `_v2` IDs. The direct caption renderer keeps its five outputs.
+- **Breaking**
+  - Removed the 11 Legacy nodes and the original Append Video Clip ID.
+  - Older WAN and MiniMax H3 planners, conditioners and prompt helpers need rewiring to Video Timeline Planner and its render path. Replace Scene Cut Limit with Scene Cuts per Second and select the desired limit.
+- **Changed files**
+  - .defaults/prompts/h3_video_source.json.example
+  - core/h3_guidance_template.py
+  - core/image_adjustments.py
+  - core/image_adjustments_configuration.py
+  - core/keys.py
+  - core/loop.py
+  - core/lyric_caption_pipe.py
+  - core/lyric_captions.py
+  - core/lyric_render.py
+  - core/minimax_h3_clips.py
+  - core/minimax_h3_configuration.py
+  - core/minimax_h3_continuation.py
+  - core/minimax_h3_native_plan.py
+  - core/minimax_h3_panels.py
+  - core/minimax_h3_prompts.py
+  - core/minimax_h3_segment_plan.py
+  - core/minimax_h3_segmented_step.py
+  - core/minimax_h3_segmented_timeline.py
+  - core/operation_panel.py
+  - core/operation_panel_layouts.py
+  - core/prompt_review.py
+  - core/scene_analysis.py
+  - core/server_endpoints.py
+  - core/video_checkpoint.py
+  - core/video_clip_append.py
+  - core/video_guided_conditioning.py
+  - core/video_helpers.py
+  - core/video_panel_configuration.py
+  - core/video_part_prompts.py
+  - core/video_preview.py
+  - core/video_resume.py
+  - core/video_run_history.py
+  - core/video_run_report.py
+  - core/video_source_guidance.py
+  - core/video_stream.py
+  - core/video_timeline.py
+  - core/wan_timeline.py
+  - js/eclipse-adjustments-form.js
+  - js/eclipse-adjustments-state.js
+  - js/eclipse-h3-guidance-template.js
+  - js/eclipse-minimax-form.js
+  - js/eclipse-minimax-panel.js
+  - js/eclipse-minimax-state.js
+  - js/eclipse-mode-nodes.js
+  - js/eclipse-operation-state.js
+  - js/eclipse-panel-run.js
+  - js/eclipse-panel.css
+  - js/eclipse-prompt-review.js
+  - js/eclipse-review-actions.js
+  - js/eclipse-review-preview-panel.js
+  - js/eclipse-video-panel.js
+  - js/eclipse-video-source-guidance.js
+  - py/_legacy/RvVideo_MiniMaxH3ClipsLegacy.py
+  - py/_legacy/RvVideo_MiniMaxH3NativePlanLegacy.py
+  - py/_legacy/RvVideo_MiniMaxH3SegmentedTimelineLegacy.py
+  - py/_legacy/RvVideo_SceneCutLimitLegacy.py
+  - py/_legacy/RvVideo_WanLipSyncPlanStepLegacy.py
+  - py/_legacy/RvVideo_WanLipSyncTimelinePlannerLegacy.py
+  - py/RvImage_FilterAdjustmentsAdvanced.py
+  - py/RvLogic_DualSeed.py
+  - py/RvPipe_IO_LyricCaptions.py
+  - py/RvText_PromptReview.py
+  - py/RvTools_ShowAnyStop.py
+  - py/RvVideo_AppendClip.py
+  - py/RvVideo_ApplyReviewedLyricCaptions.py
+  - py/RvVideo_FrameTimeline.py
+  - py/RvVideo_GuidancePreprocessor.py
+  - py/RvVideo_ImageTimeline.py
+  - py/RvVideo_LoopCalc.py
+  - py/RvVideo_LoopKeepCalc.py
+  - py/RvVideo_MiniMaxH3NativePlan.py
+  - py/RvVideo_MiniMaxH3Panels.py
+  - py/RvVideo_PartPromptEditor.py
+  - py/RvVideo_Preview.py
+  - py/RvVideo_RenderLyricCaptions.py
+  - py/RvVideo_RenderLyricCaptionsPipe.py
+  - py/RvVideo_Resume.py
+  - py/RvVideo_RunStorage.py
+  - py/RvVideo_SceneAnalysis.py
+  - py/RvVideo_SceneTransitions.py
+  - py/RvVideo_SourceGuidance.py
+  - py/RvVideo_Timeline.py
+  - py/RvVideo_TimelineDuration.py
+  - py/RvVideo_WanLipSyncConditioning.py
+  - README.md
+  - Readme/DOM_Previews.md
+  - Readme/Frame_Timeline.md
+  - Readme/Image_Timeline_Video.md
+  - Readme/Load_Video.md
+  - Readme/Lyric_Captions.md
+  - Readme/MiniMax_H3_Audio_Planner.md
+  - Readme/MiniMax_H3_Clips.md
+  - Readme/Operation_Panels.md
+  - Readme/README.md
+  - Readme/Scene_Analysis.md
+  - Readme/Seed.md
+  - Readme/Set_Get_Bridge.md
+  - Readme/Smart_Folder.md
+  - Readme/Utility_Nodes.md
+  - Readme/Video_Timeline.md
+  - Readme/Visual_Tour.md
+  - Readme/Wildcard_Processor.md
+  - pyproject.toml
+
 ## 2026-12-01
 
 ### Version: 1.0.57

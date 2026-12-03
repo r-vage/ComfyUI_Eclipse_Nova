@@ -110,15 +110,15 @@ control IMAGE playback. VIDEO keeps its own audio, timing and dimensions;
 timelines keep their own FPS. Optional `audio` accompanies IMAGE or timeline
 input. The player fills the space left by the controls as the node is resized.
 
-The right-aligned **Play (▶)** button in its Mode bar runs Preview Video and its
-required upstream nodes once, leaving downstream work idle. Stop does not need
-to be enabled, and Play keeps its current setting. Play remains available when
-the bar is collapsed, beside the Stop status summary.
+Preview Video keeps four controls in one row. Enable **Pause** before queueing
+to watch a changed preview with its soundtrack. **Continue** sends the original
+media downstream in the same run. **Cancel run** ends that run so you can edit
+and try again. A later queue can reuse an approved preview while it is cached.
+Existing workflows open with their saved **Stop** setting applied to **Pause**.
 
-The **Stop (■)** toggle enables review during normal queues: a changed run
-shows the preview and interrupts before downstream work. Queue unchanged again
-to continue from the cached result. With Stop off, loop executions continue to
-refresh the preview. The adjacent **×** stops the current execution immediately.
+Use the rightmost **Play (▶)** to run just the preview and its required inputs.
+You can audition a clip this way even with Pause enabled. The next full run
+still asks you to review a changed clip before it continues downstream.
 
 ## Visual tour
 

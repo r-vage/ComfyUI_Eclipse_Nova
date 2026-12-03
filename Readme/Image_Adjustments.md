@@ -17,12 +17,12 @@ only its visibility; the Mode switches enable or disable optional stages.
 
 | Socket | Purpose |
 | --- | --- |
-| `image` | Required target image, batch or list. This is also the bypass source. |
-| `image_ref` | Optional Color Match reference image, batch or list. Needed only when Color match is enabled with strength above 0. |
+| **images / video** (`image`) | Accepts an IMAGE, image batch or list, native SDR VIDEO, or exact frame timeline. |
+| `image_ref` | Optional image, batch or list that supplies external reference colors. With this open, Color match takes its reference from the first source frame. |
 | `upscale_by` | Optional FLOAT from 0 to 16. While Scale is enabled, a non-None value overrides its local target. |
-| `image` output | Processed images. Batches remain batches; image lists may contain different sizes. RGB effects preserve alpha separately. |
+| **images / video** output | Follows the input type. VIDEO keeps its frame timing and soundtrack. Image batches retain their layout, image lists can contain different sizes, and images and exact timelines retain alpha. |
 
-`upscale_by` is the only added control input. A positive value multiplies the
+A positive `upscale_by` multiplies the
 **original image dimensions**, even when the chosen model has a different native
 scale. For example, a 4× model with `upscale_by = 2` produces a 2× result.
 Zero keeps the native model output, or the original dimensions without a model.
@@ -121,16 +121,24 @@ the others use Torch/Kornia on ComfyUI's selected device. Numerical checks keep
 invalid matcher results from propagating; a failed numerical transfer logs a
 warning and keeps that frame's target colors. Inputs and references are not mutated.
 
-Reference pairing is independent of processing options:
+With **Color match** enabled and **image_ref** open, the first source frame supplies
+the colors for the entire clip. Its own colors pass through the matching stage.
+Each new input clip gets its own first-frame reference. Connect **image_ref** to
+choose an external reference and use the pairing control.
 
 - **First reference for all frames** is the default.
 - **Match frames; repeat last reference** pairs by index and reuses the final
   reference when targets outnumber references.
 
-**Per frame** defaults on and finishes each frame before starting the next.
-When disabled, **CPU threads** can process eligible CPU stages across up to four
-frames. Model inference and GPU stages stay serial, so threading does not start
-parallel model loads. Reference pairing and output order stay the same.
+**Per frame** defaults on. Turn it off to set **Frames per batch** from 1 to 32
+(default 4). **CPU threads** can run eligible CPU effects on up to four frames
+within that batch. Model upscaling and an active supersampled resize automatically
+process one frame at a time to limit peak memory. Your chosen batch size resumes
+when those operations are disabled. The selected 3D LUT is shared across batches.
+
+Neutral controls pass the original video through. Active adjustments stream SDR
+RGB frames to a temporary lossless RGB8 video. Connect the output to **Preview Video**
+or **Save Video Data**. Branch it to **Get Video Components** if you also need an IMAGE batch.
 
 ## Files
 

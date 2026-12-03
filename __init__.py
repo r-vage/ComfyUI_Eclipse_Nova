@@ -85,6 +85,7 @@ class EclipseExtension(ComfyExtension):
         # Audio nodes (diffusion loaders live in ComfyUI_SmartModelLoader)
         from .py.RvVideo_RenderLyricCaptions import RvVideo_RenderLyricCaptions
         from .py.RvVideo_RenderLyricCaptionsPipe import RvVideo_RenderLyricCaptionsPipe
+        from .py.RvVideo_ApplyReviewedLyricCaptions import RvVideo_ApplyReviewedLyricCaptions
         from .py.RvAudio_LoadAudio import RvAudio_LoadAudio
         from .py.RvAudio_TranscribeAudio import RvAudio_TranscribeAudio
         from .py.RvAudio_SystemAudioRecorder import RvAudio_SystemAudioRecorder
@@ -200,13 +201,12 @@ class EclipseExtension(ComfyExtension):
         from .py.RvVideo_WanLipSyncConditioning import RvVideo_WanLipSyncConditioning
         from .py.RvVideo_TimelineDuration import RvVideo_TimelineDuration
         from .py.RvVideo_SceneTransitions import RvVideo_ApplySceneTransitions, RvVideo_TransitionToNext
+        from .py.RvVideo_GuidancePreprocessor import RvVideo_GuidancePreprocessor
+        from .py.RvVideo_SourceGuidance import RvVideo_GuidedConditioning, RvVideo_GuidedDecode, RvVideo_SourceGuidance
         from .py.RvVideo_Timeline import (
             RvVideo_TimelineAudio, RvVideo_TimelinePlanner, RvVideo_TimelineIO, RvVideo_TimelineSelect,
             RvVideo_TimelineGenerationPrompts, RvVideo_TimelineNativeConditioning, RvVideo_TimelineWanStep,
         )
-        from .py._legacy.RvVideo_WanLipSyncPlanStepLegacy import RvVideo_WanLipSyncPlanStep
-        from .py._legacy.RvVideo_WanLipSyncTimelinePlannerLegacy import RvVideo_WanLipSyncTimelinePlanner
-        from .py._legacy.RvVideo_MiniMaxH3SegmentedTimelineLegacy import RvVideo_MiniMaxH3SegmentedTimelinePanel
         from .py.RvVideo_MiniMaxH3Panels import (
             RvVideo_MiniMaxH3SegmentedStepPanel, RvVideo_MiniMaxH3SegmentedConditioningPanel,
         )
@@ -217,24 +217,14 @@ class EclipseExtension(ComfyExtension):
             RvVideo_DecodeAppendTimeline,
             RvVideo_TrimTimeline,
         )
-        from .py._legacy.RvVideo_MiniMaxH3ClipsLegacy import (
-            RvVideo_MiniMaxH3ClipPlanner, RvVideo_MiniMaxH3ClipConditioning,
-            RvVideo_MiniMaxH3ClipConditioningV2,
-        )
-        from .py.RvVideo_MiniMaxH3NativePlan import RvVideo_H3ImageInputsV2, RvVideo_SceneSourceBoundariesV2
-        from .py._legacy.RvVideo_MiniMaxH3NativePlanLegacy import (
-            RvVideo_MiniMaxH3ClipPlannerV2,
-            RvVideo_H3ReviewedPlanV2,
-            RvVideo_H3PromptPlanV2, RvVideo_H3PromptInputsV2,
-        )
-        from .py.RvVideo_AppendClip import RvVideo_AppendClip, RvVideo_AppendClipV2
+        from .py.RvVideo_MiniMaxH3NativePlan import RvVideo_H3ImageInputs, RvVideo_SceneSourceBoundaries
+        from .py.RvVideo_AppendClip import RvVideo_AppendClip
         from .py.RvVideo_RunStorage import RvVideo_RunStorage, RvVideo_LoadRun, RvVideo_RunGate, RvVideo_RunInfo
         from .py.RvVideo_Resume import RvVideo_LoopStart, RvVideo_PartSeed
         from .py.RvLogic_Loop import RvLogic_LoopStart, RvLogic_LoopEnd, RvLogic_LoopIteration
         from .py.RvLogic_LoopControl import RvLogic_LoopControl
         from .py.RvVideo_PartPromptEditor import RvVideo_PartPromptEditor
         from .py.RvVideo_SaveData import RvVideo_SaveData
-        from .py._legacy.RvVideo_SceneCutLimitLegacy import RvVideo_SceneCutLimit
         from .py.RvVideo_SceneAnalysis import (
             RvVideo_SceneDetector, RvVideo_SceneCutsPerSecond, RvVideo_SceneAnalysisPlan, RvVideo_SceneFrameSampler,
             RvVideo_SceneDescriptionCollector, RvVideo_SaveSceneAnalysis,
@@ -300,6 +290,7 @@ class EclipseExtension(ComfyExtension):
             # Audio
             RvVideo_RenderLyricCaptions,
             RvVideo_RenderLyricCaptionsPipe,
+            RvVideo_ApplyReviewedLyricCaptions,
             RvAudio_LoadAudio,
             RvAudio_TranscribeAudio,
             RvAudio_SystemAudioRecorder,
@@ -397,14 +388,12 @@ class EclipseExtension(ComfyExtension):
             RvAudio_LoopCalc,
             RvVideo_LoopKeepCalc,
             RvAudio_LoopAlignSilence,
-            RvVideo_WanLipSyncTimelinePlanner,
-            RvVideo_WanLipSyncPlanStep,
             RvVideo_WanLipSyncConditioning,
             RvVideo_TimelineDuration,
             RvVideo_TransitionToNext, RvVideo_ApplySceneTransitions,
+            RvVideo_GuidancePreprocessor, RvVideo_GuidedConditioning, RvVideo_GuidedDecode, RvVideo_SourceGuidance,
             RvVideo_TimelineAudio, RvVideo_TimelinePlanner, RvVideo_TimelineIO, RvVideo_TimelineSelect,
             RvVideo_TimelineGenerationPrompts, RvVideo_TimelineNativeConditioning, RvVideo_TimelineWanStep,
-            RvVideo_MiniMaxH3SegmentedTimelinePanel,
             RvVideo_MiniMaxH3SegmentedStepPanel,
             RvVideo_MiniMaxH3SegmentedConditioningPanel,
             RvVideo_TrimToShortest,
@@ -412,17 +401,9 @@ class EclipseExtension(ComfyExtension):
             RvVideo_DecodeAppendTimeline,
             RvVideo_TrimTimeline,
             RvVideo_TimelineLoopGate,
-            RvVideo_MiniMaxH3ClipPlanner,
-            RvVideo_MiniMaxH3ClipConditioning,
-            RvVideo_MiniMaxH3ClipConditioningV2,
-            RvVideo_MiniMaxH3ClipPlannerV2,
-            RvVideo_H3ImageInputsV2,
-            RvVideo_SceneSourceBoundariesV2,
-            RvVideo_H3ReviewedPlanV2,
-            RvVideo_H3PromptPlanV2,
-            RvVideo_H3PromptInputsV2,
+            RvVideo_H3ImageInputs,
+            RvVideo_SceneSourceBoundaries,
             RvVideo_AppendClip,
-            RvVideo_AppendClipV2,
             RvVideo_RunStorage,
             RvVideo_LoadRun,
             RvVideo_RunGate,
@@ -438,7 +419,6 @@ class EclipseExtension(ComfyExtension):
             RvVideo_Load,
             RvVideo_SceneDetector,
             RvVideo_SceneCutsPerSecond,
-            RvVideo_SceneCutLimit,
             RvVideo_SceneAnalysisPlan,
             RvVideo_SceneFrameSampler,
             RvVideo_SceneDescriptionCollector,

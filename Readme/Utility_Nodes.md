@@ -245,7 +245,7 @@ Displays any input as readable text in the node. Strings, numbers, tensors, dict
 
 **Output:** Passes the input through unchanged — can be inserted anywhere without breaking the chain.
 
-**[Show Any Stop](DOM_Previews.md)** adds a resizable text panel and a **Stop** button in its **Mode** bar, disabled by default. Enable it to interrupt after displaying the value for review. Queue unchanged inputs again to continue through the cached result.
+**Show Any Stop** adds a resizable read-only text preview. Enable **Pause** before queueing, inspect the incoming value, then **Continue** or **Cancel run**. **Play** runs this node and its required inputs. All four buttons share one row. [Preview controls](DOM_Previews.md)
 
 **Category:** `Eclipse Nova > Tools`
 

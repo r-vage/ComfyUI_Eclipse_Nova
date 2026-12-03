@@ -63,6 +63,7 @@ def fields():
         ("video", "Video", "Rendered caption video, including its trimmed original soundtrack."),
         ("srt", "String", "Rendered clip's subtitles, with clip-relative timestamps."),
         ("report", "String", "Timing selection, corrections, alignment coverage and rendering report."),
+        ("caption_review", "String", "Portable JSON with the reviewed lyrics, full-song timing, appearance, excerpt start and fixed placement seed. Connect to Apply Reviewed Lyric Captions or save with Video Loop Start."),
     ))
     return result
 
@@ -120,8 +121,15 @@ def render_pipe(pipe, configuration):
     if not isinstance(audio, dict):
         raise TypeError("The lyric PIPE requires audio. Connect the complete original recording to IO Lyric Captions.")
     parameters, seed = resolve_settings(configuration, pipe)
+    reference = {key: pipe.get(key) for key in ("lyrics", "corrected_lyrics", "timing", "corrected_timing", "vocals")}
+    if pipe.get("caption_review") and not reference["timing"] and lyric_captions._automatic_timing(reference["corrected_timing"]):
+        saved = read_caption_review(pipe["caption_review"])
+        reference["lyrics"] = reference["lyrics"] or saved["lyrics"]
+        reference["timing"] = json.dumps(saved["timing"], ensure_ascii=False)
+        if (reference["corrected_lyrics"] or reference["lyrics"]).strip() == saved["lyrics"]:
+            reference["corrected_timing"] = reference["timing"]
     lyrics, timing, resolution = resolve_timing(
-        audio, **{key: pipe.get(key) for key in ("lyrics", "corrected_lyrics", "timing", "corrected_timing", "vocals")},
+        audio, **reference,
         **{key: parameters[key] for key in ("language", "device", "unmatched_passages", "word_timing")},
     )
     result = lyric_captions.render_captions(
@@ -131,8 +139,60 @@ def render_pipe(pipe, configuration):
     report = json.loads(result[2])
     warnings = list(dict.fromkeys([*resolution.get("warnings", []), *report["warnings"]]))
     report.update(resolution, warnings=warnings)
-    # The output carries the actual text/timing. A second render with another
-    # background reuses them directly, without recognition or word alignment.
-    output = {**pipe, **parameters, "seed": seed, "video": result[0], "srt": result[1],
-              "report": json.dumps(report, ensure_ascii=False, indent=2), "timing": result[3], "lyrics": result[4]}
-    return output
+    config = {"version": 1, "parameters": {**parameters, "trim_start": report["trim_start"]},
+              "seed": {"source": "local", "policy": "fixed", "value": str(seed)}}
+    review = {"version": 1, "configuration": config, "lyrics": result[4], "timing": json.loads(result[3])}
+    return {**pipe, **parameters, "seed": seed, "video": result[0], "srt": result[1], "timing": result[3],
+            "lyrics": result[4], "report": json.dumps(report, ensure_ascii=False, indent=2),
+            "caption_review": json.dumps(review, ensure_ascii=False, separators=(",", ":"), allow_nan=False)}
+
+
+def read_caption_review(raw):
+    from .lyric_timing import validate_timing
+
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("Supply caption_review from the black lyric test or a saved run with reviewed captions.")
+    review = json.loads(raw)
+    if (not isinstance(review, dict) or type(review.get("version")) is not int or review["version"] != 1
+            or not isinstance(review.get("lyrics"), str) or not isinstance(review.get("timing"), dict)
+            or not isinstance(review.get("configuration"), dict)):
+        raise ValueError("Expected version 1 caption review JSON from Render Lyric Captions (Pipe).")
+    config = validate_configuration(json.dumps(review["configuration"]))
+    if config["seed"]["policy"] != "fixed":
+        raise ValueError("A caption review requires the placement seed used for the preview.")
+    review["configuration"] = config
+    review["timing"] = validate_timing(review["timing"], review["lyrics"])
+    return review
+
+
+def apply_reviewed_captions(footage, caption_review, audio=None):
+    from comfy_api.latest import Input
+
+    from .frame_timeline import FrameTimeline
+    from .lyric_timing import srt_text
+    from .video_stream import video_frame_source
+
+    review = read_caption_review(caption_review)
+    if isinstance(footage, FrameTimeline):
+        width, height, count, fps = footage.width, footage.height, len(footage), footage.fps
+    elif isinstance(footage, Input.Video):
+        footage = video_frame_source(footage, preserve_audio_format=True)
+        width, height = footage.width, footage.height
+        count = len(footage.timing)
+        fps = count / footage.timing.duration
+        if audio is None:
+            audio = footage.audio()
+    else:
+        raise TypeError("Connect the finished VIDEO or frame timeline to Apply Reviewed Lyric Captions.")
+    if count < 1 or fps <= 0:
+        raise ValueError("The finished footage requires frames and a positive frame rate.")
+    config = review["configuration"]
+    params = config["parameters"]
+    # These settings belong to analysis or the preview canvas. The finished
+    # footage supplies its own clock and soundtrack, already at clip time zero.
+    settings = {key: value for key, value in params.items()
+                if key not in ("language", "device", "word_timing", "unmatched_passages", "trim_start", "duration", "timing_adjustment")}
+    settings.update(width=width, height=height, fps=fps, frame_count=count, seed=int(config["seed"]["value"]))
+    video, lines, _warnings = lyric_captions.render_timed_video(
+        audio, review["timing"], float(count / fps), params["trim_start"], params["timing_adjustment"], footage, settings)
+    return video, srt_text(lines)

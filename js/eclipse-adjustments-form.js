@@ -21,6 +21,9 @@ export class AdjustmentsForm {
     }
     bar(parent) {
         const collapsed = this.state.editor.barCollapsed === true, bar = element('div', 'en-panel-bar');
+        const scale = this.config.scale, external = this.connected('upscale_by');
+        const single = Boolean(scale?.model || (scale?.supersample && scale.target !== 'native' && !external));
+        const perFrame = this.config.processing.per_frame;
         bar.dataset.collapsed = String(collapsed); bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Mode');
         const toggle = button('', 'Mode', () => this.edit(state => { state.editor.barCollapsed = !collapsed; }));
         toggle.className = 'en-panel-disclosure'; toggle.dataset.field = 'bar'; toggle.setAttribute('aria-expanded', String(!collapsed));
@@ -32,10 +35,12 @@ export class AdjustmentsForm {
             ['color_match', 'Color match', this.config.color_match !== null], ['sharpen', 'Smart sharpen', this.config.sharpen !== null],
             ['detail', 'Detail & blur', this.state.effectEnabled('detail')],
             ['per_frame', 'Per frame', this.config.processing.per_frame],
-            ['cpu_threads', 'CPU threads', this.config.processing.cpu_threads && !this.config.processing.per_frame],
+            ['cpu_threads', 'CPU threads', this.config.processing.cpu_threads && !perFrame && !single],
         ];
         if (collapsed) {
-            const summary = element('span', 'en-panel-summary', flags.filter(flag => flag[2]).map(flag => flag[1]).join(' · ') || 'Adjustments');
+            const active = flags.filter(flag => flag[2]).map(flag => flag[1]);
+            if (!perFrame) active.push('Frame batches');
+            const summary = element('span', 'en-panel-summary', active.join(' · '));
             summary.title = summary.textContent; toggle.append(summary);
         }
         bar.append(toggle);
@@ -46,12 +51,16 @@ export class AdjustmentsForm {
                 else state.config.processing[key] = !state.config.processing[key];
             }));
             control.dataset.field = `mode.${key}`; control.setAttribute('aria-pressed', String(active));
-            control.disabled = key === 'supersample' && !this.supersampleAvailable() || key === 'cpu_threads' && this.config.processing.per_frame;
+            control.disabled = key === 'supersample' && !this.supersampleAvailable() || key === 'cpu_threads' && (perFrame || single);
             control.title = this.state.spec.mode_tooltips?.[key] ?? `Enable or disable ${title.toLowerCase()}. Disabled settings are retained.`;
             control.setAttribute('aria-description', control.title);
             bar.append(control);
         }
         parent.append(bar);
+        if (perFrame || !this.state.spec.batch_size) return;
+        this.field(parent, 'processing', 'batch_size', single, single ? 1 : this.config.processing.batch_size);
+        if (single) this.note(parent, 'Model upscaling and supersampled resizing use one frame at a time.');
+        else if (scale?.supersample && external) this.note(parent, 'A positive upscale_by uses one frame at a time for supersampling.');
     }
     section(parent, key, title) {
         const section = element('section', 'en-panel-section'); section.setAttribute('aria-label', title);
@@ -89,8 +98,8 @@ export class AdjustmentsForm {
             if (values.supersample && this.supersampleAvailable()) this.field(parent, key, 'supersample_factor');
             this.note(parent, 'Factors use the original image size. Final dimensions round to the nearest divisor; ties round up. Native size skips rounding and supersampling.');
         } else if (key === 'color_match') {
-            this.field(parent, key, 'method'); this.numbers(parent, key, ['strength']); this.field(parent, key, 'pairing');
-            if (!this.connected('image_ref')) this.note(parent, 'Connect image_ref to transfer colors. Strength 0 skips this stage.');
+            this.field(parent, key, 'method'); this.numbers(parent, key, ['strength']); this.field(parent, key, 'pairing', !this.connected('image_ref'));
+            if (!this.connected('image_ref')) this.note(parent, 'The first source frame anchors the whole clip. Connect image_ref to override it.');
         } else if (key === 'grade') {
             this.field(parent, key, 'lut'); this.numbers(parent, key, ['strength', 'solarize']);
             this.note(parent, 'Solarize is applied before the LUT. 0 disables solarize.');
@@ -116,8 +125,9 @@ export class AdjustmentsForm {
             if (key === 'sharpen') this.note(parent, 'Amount above 1 sharpens fine detail. Blend: 0 = noise reduction only, 1 = sharpening only. Noise radius does not widen sharpening. Compare at 100% zoom.');
         }
     }
-    field(parent, group, key, disabled = false) {
-        const field = this.state.spec.groups[group][key], value = this.config[group][key], path = `${group}.${key}`;
+    field(parent, group, key, disabled = false, value = this.config[group][key]) {
+        const field = group === 'processing' ? this.state.spec.batch_size : this.state.spec.groups[group][key];
+        const path = `${group}.${key}`;
         if (field.choices || field.files) {
             const choices = field.choices ?? { '': 'None', ...Object.fromEntries(this.state.spec.files[field.files].map(name => [name, name])) };
             const control = this.menu.field(parent, field.label, choices[value] ?? value, Object.values(choices), label => {

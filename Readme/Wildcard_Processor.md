@@ -189,21 +189,11 @@ These entries are available as `__lighting/studio__` and `__lighting/outdoor__`.
 
 After adding or changing wildcard files, use **Reload wildcard files** in the Prompt section to update the server library and picker.
 
-## MiniMax H3 LipSync: technical-cut directions
+## H3 scene directions
 
-Put each complete camera direction on one actual line and connect `list` to
-**Technical Cut Instructions** on the MiniMax H3 planner. Blank lines are skipped;
-Wrap changes only the display and does not create additional list items. The
-`string` output instead passes the complete multiline block as one direction.
+Write one complete scene direction per line. Connect the Wildcard Processor’s `list` output to `scene_prompts` on **Video Timeline Planner**. Blank lines are skipped. Wrapping a long line in the editor keeps it as one entry. Use `string` when a downstream node needs the full multiline block.
 
-For intentional camera cuts, choose `intentional_camera_cut` and
-`original_image_reset` in the planner. FL2VA cuts require a non-zero warmup to
-keep the source guide hidden. Directions cycle chronologically across eligible
-technical seams. Plain text keeps its wording regardless of seed; wildcard
-syntax varies the content within each direction while preserving list order.
-
-See the [MiniMax H3 planner guide](MiniMax_H3_Audio_Planner.md#prompt-ownership)
-for task prompt ownership and the complete conditioning path.
+With explicit cut times, supply one entry for the opening and one for each following scene. If `analysis_opening` supplies the opening separately, begin the list with the second scene. A render split inside a scene keeps that scene’s direction. [Video timeline timing and prompt review](Video_Timeline.md)
 
 ## Troubleshooting
 

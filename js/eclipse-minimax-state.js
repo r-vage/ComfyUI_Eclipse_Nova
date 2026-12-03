@@ -3,7 +3,7 @@
  */
 export const WIDGET_TYPE = 'ECLIPSE_NOVA_MINIMAX_H3';
 export const EDITOR_KEY = 'eclipseMiniMaxH3';
-export const NODE_IDS = ['Audio Timeline Planner', 'Audio Plan Step', 'Segmented Conditioning']
+export const NODE_IDS = ['Audio Plan Step', 'Segmented Conditioning']
     .map(name => `MiniMax H3 ${name} [Eclipse Nova]`);
 const clone = value => JSON.parse(JSON.stringify(value));
 const fieldsMatch = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
@@ -12,10 +12,6 @@ export class MiniMaxState {
     constructor(raw, spec, editor = {}) {
         this.config = typeof raw === 'string' ? JSON.parse(raw) : clone(raw); this.spec = spec; this.editor = clone(editor);
         const c = this.config;
-        // Saved version-1 planners retain their original opening unless enabled.
-        if (c?.kind === 'segmented_timeline' && c.parameters && typeof c.parameters === 'object'
-            && !Array.isArray(c.parameters) && spec.keys.includes('opening_warmup_seconds')
-            && !Object.hasOwn(c.parameters, 'opening_warmup_seconds')) c.parameters.opening_warmup_seconds = 0;
         if (!fieldsMatch(c, ['version', 'kind', 'parameters']) || c.version !== 1 || c.kind !== spec.kind
             || !fieldsMatch(c.parameters, spec.keys)
             || Object.keys(spec.texts).some(key => typeof c.parameters[key] !== 'string')
@@ -25,10 +21,10 @@ export class MiniMaxState {
         }
     }
     value() { return JSON.stringify(this.config); }
-    sectionOpen(key) { return this.editor.sections?.[key] ?? key === (this.config.kind.includes('step') ? 'task' : this.config.kind.includes('timeline') ? 'transitions' : 'canvas'); }
+    sectionOpen(key) { return this.editor.sections?.[key] ?? key === (this.config.kind === 'segmented_step' ? 'task' : 'canvas'); }
     toggleSection(key) {
         const open = !this.sectionOpen(key); this.editor.sections ??= {};
-        if (open) for (const other of ['transitions', 'render', 'activity', 'technical', 'instructions', 'canvas', 'guides', 'prompt', 'task', 'report']) {
+        if (open) for (const other of ['canvas', 'guides', 'prompt', 'task', 'report']) {
             if (!this.editor.pins?.[other]) this.editor.sections[other] = false;
         }
         this.editor.sections[key] = open;
@@ -39,13 +35,6 @@ export class MiniMaxState {
     }
     select(key, value) {
         const p = this.config.parameters; p[key] = value;
-        if (this.config.kind === 'segmented_timeline') {
-            if (p.conditioning_family === 'ref2va_active_reference') {
-                p.segment_strategy = 'warmup_reset'; p.reset_anchor = 'first_only'; p.technical_split_source = 'original_image_reset';
-            }
-            if (p.technical_split_source === 'generated_continuation') p.technical_seam_style = 'plain_reset';
-            if (p.technical_seam_style === 'intentional_camera_cut' && p.conditioning_family === 'fl2va_keyframes' && p.warmup_seconds === 0) p.warmup_seconds = 2;
-        }
         if (this.config.kind === 'segmented_conditioning') {
             if (key === 'conditioning_family') {
                 p.has_start_guide = value === 'fl2va_keyframes'; p.start_guide_frame_index = p.has_start_guide ? 0 : -1;

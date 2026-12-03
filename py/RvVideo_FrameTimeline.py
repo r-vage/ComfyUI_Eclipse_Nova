@@ -16,7 +16,7 @@ class RvVideo_TimelineLoopGate(io.ComfyNode):
         return io.Schema(
             node_id="Frame Timeline Loop Gate [Eclipse Nova]",
             display_name="Frame Timeline Loop Gate",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_TIMELINE.value,
             description="Block extension execution when there are no extensions. Use has_extensions with a lazy If/Else to choose loop output or the base timeline.",
             inputs=[io.Custom(TIMELINE_TYPE).Input("timeline"),
                     io.Int.Input("extensions", default=0, min=0, max=1000000)],
@@ -50,7 +50,7 @@ class RvVideo_DecodeAppendTimeline(OperationPanel, io.ComfyNode):
         return io.Schema(
             node_id="Decode and Append Timeline [Eclipse Nova]",
             display_name="Decode and Append Timeline",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_TIMELINE.value,
             description="Native VAE decode and retain an exact frame range. Optional Video Run Storage chooses CPU RAM, temporary disk or persistent output. Existing connections default to temporary disk.",
             inputs=[io.Latent.Input("samples"), io.Vae.Input("vae"),
                     io.Int.Input("crop_start", default=0, min=0),
@@ -97,7 +97,7 @@ class RvVideo_TrimTimeline(OperationPanel, io.ComfyNode):
         return io.Schema(
             node_id="Trim Frame Timeline [Eclipse Nova]",
             display_name="Trim Frame Timeline",
-            category=CATEGORY.MAIN.value + CATEGORY.VIDEO.value,
+            category=CATEGORY.MAIN.value + CATEGORY.VIDEO_TIMELINE.value,
             inputs=[io.Custom(TIMELINE_TYPE).Input("timeline"),
                     io.Int.Input("start", default=0, min=0),
                     io.Int.Input("count", default=1, min=1, max=1000000)],

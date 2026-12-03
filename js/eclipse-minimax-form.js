@@ -16,8 +16,7 @@ export class MiniMaxForm {
         this.dispose();
         const { root } = this.controller, focused = root.contains(document.activeElement) ? document.activeElement.dataset.field : null;
         const content = element('div', 'en-panel-content');
-        if (this.kind.includes('timeline')) this.planner(content);
-        else if (this.kind.includes('step')) {
+        if (this.kind === 'segmented_step') {
             this.section(content, 'task', 'Task', parent => {
                 this.number(parent, 'task_index');
                 this.note(parent, 'Connect the planned guide audio and original image sequence. For extensions, use the disk timeline or previous frames.');
@@ -30,41 +29,6 @@ export class MiniMaxForm {
         root.replaceChildren(content);
         if (focused) [...root.querySelectorAll('[data-field]')].find(el => el.dataset.field === focused)?.focus({ preventScroll: true });
         this.controller.measure();
-    }
-    planner(parent) {
-        this.bar(parent, 'conditioning_family', 'Mode', ['align_to_activity_gap']);
-        this.section(parent, 'transitions', 'Transitions', body => {
-            if (!this.ref) this.choice(body, 'segment_strategy', 'Strategy');
-            else this.note(body, 'Ref2VA uses warm resets with the active original reference.');
-            this.number(body, 'warmup_seconds');
-            if (!this.ref && this.state.spec.numbers.opening_warmup_seconds) this.number(body, 'opening_warmup_seconds');
-            this.textarea(body, 'manual_transition_times');
-            this.note(body, 'Comma-separated seconds. One image: exact camera cuts using that image. Multiple images: one transition per later image. Audio defines the retained 24 FPS timeline.');
-        });
-        this.section(parent, 'render', 'Render', body => {
-            this.number(body, 'max_render_frames');
-            if (this.ref) this.choice(body, 'ref_image_size', 'Reference size');
-            this.note(body, '124–362 frames in steps of 17. Hidden warmup and endpoints count toward the render limit.');
-        });
-        this.section(parent, 'technical', 'Technical seams', body => {
-            if (!this.ref) {
-                this.choice(body, 'technical_split_source', 'Continuity'); this.choice(body, 'reset_anchor', 'Reset anchor');
-            }
-            if (this.p.technical_split_source === 'original_image_reset') this.choice(body, 'technical_seam_style', 'Seam style');
-            this.note(body, this.p.technical_split_source === 'original_image_reset'
-                ? 'Manual single-image cuts and long intervals reset from the active original image. Camera cut enables framing and animation directions.'
-                : 'Uses the preceding 22 generated frames at technical seams. Camera-cut instructions are inactive.');
-        });
-        if (this.p.technical_seam_style === 'intentional_camera_cut') this.section(parent, 'instructions', 'Cut instructions', body => {
-            this.textarea(body, 'technical_cut_instruction');
-            this.note(body, 'Describe framing and motion through the shot. Connect a list for separate directions at each cut; capacity splits inside a manually timed shot reuse its direction. Blank uses the default instruction.');
-        });
-        if (this.p.align_to_activity_gap) this.section(parent, 'activity', 'Activity gaps', body => {
-            this.choice(body, 'transition_edge', 'Edge');
-            const grid = this.grid(body); this.number(grid, 'search_window_seconds'); this.number(grid, 'min_gap_duration');
-            if (this.p.transition_edge === 'activity_resume') this.number(grid, 'resume_hold_duration');
-            this.note(body, 'Optional Wav2Vec features locate gaps. The guide audio remains separate from this analysis.');
-        });
     }
     conditioning(parent) {
         this.bar(parent, 'conditioning_family', 'Mode', !this.ref || this.connected('conditioning_family') ? ['has_start_guide', 'has_last_image'] : []);
@@ -139,7 +103,7 @@ export class MiniMaxForm {
     }
     textarea(parent, key, title = this.state.spec.texts[key]?.[0], value = this.p[key], readOnly = false) {
         const label = element('label', 'en-panel-field'), input = element('textarea');
-        input.rows = readOnly ? 5 : key === 'manual_transition_times' ? 2 : 4; input.maxLength = this.state.spec.maxText;
+        input.rows = readOnly ? 5 : 4; input.maxLength = this.state.spec.maxText;
         input.value = value; input.readOnly = readOnly; input.title = this.state.spec.tips[key] ?? title; this.textSizes.attach(input, key);
         if (!readOnly) input.oninput = () => this.edit(state => { state.config.parameters[key] = input.value; }, false);
         label.append(element('span', '', title), input); parent.append(label); this.inputNote(parent, key);
@@ -150,15 +114,10 @@ export class MiniMaxForm {
     }
     summary(key) {
         if (key === 'canvas') return ['width', 'height'].map(k => this.label(k)).join(' × ');
-        if (key === 'transitions') return this.connected('manual_transition_times') ? 'Times input' : this.p.manual_transition_times.trim() ? 'Manual times' : 'Even distribution';
-        if (key === 'render') return `${this.p.max_render_frames} frames`;
-        if (key === 'activity') return this.label('transition_edge');
-        if (key === 'technical') return `${this.label('technical_split_source')} · ${this.label('technical_seam_style')}`;
         if (key === 'guides') return ['has_start_guide', 'has_last_image'].filter(k => this.p[k] || this.connected(k)).map(k => this.label(k)).join(' · ') || 'No guides';
         if (key === 'task') return this.connected('task_index') ? 'Task index input' : `Index ${this.p.task_index}`;
         if (key === 'report') return this.state.editor.lastReport ? 'Last execution' : 'Not run';
-        const field = key === 'instructions' ? 'technical_cut_instruction' : 'prompts';
-        return this.connected(field) ? 'Connected input' : this.p[field]?.trim() ? 'Local text' : 'Empty';
+        return this.connected('prompts') ? 'Connected input' : this.p.prompts?.trim() ? 'Local text' : 'Empty';
     }
     syncSummaries() { for (const el of this.controller.root.querySelectorAll('[data-section-summary]')) el.textContent = el.title = this.summary(el.dataset.sectionSummary); }
     dispose() { this.menu.close(); this.textSizes.disconnect(); }
