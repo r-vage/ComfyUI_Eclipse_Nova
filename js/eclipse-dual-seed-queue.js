@@ -1,7 +1,7 @@
 /** Freeze both values on accepted queues, including partial execution and cache hits. */
 import { nextSeed } from './eclipse-panel-seed.js';
 import { executionScope } from './eclipse-execution-scope.js';
-import { findWorkflowNode } from './eclipse-seed-utils.js';
+import { cloneWorkflowJson, findWorkflowNode } from './eclipse-seed-utils.js';
 import { NODE_ID, EDITOR_KEY, KEYS, DualSeedState } from './eclipse-dual-seed-state.js';
 function liveNode(graph, id) {
     let node;
@@ -26,7 +26,7 @@ export function installDualSeedHooks(api, app, controllers) {
     const hook = async function(number, prompt, ...rest) {
         const entries = Object.entries(prompt?.output ?? {}).filter(([, n]) => n.class_type === NODE_ID);
         if (!entries.length) return original.call(this, number, prompt, ...rest);
-        const snapshot = structuredClone(prompt), updates = [], scope = executionScope(prompt, rest[0]);
+        const snapshot = cloneWorkflowJson(prompt), updates = [], scope = executionScope(prompt, rest[0]);
         for (const [id, entry] of entries) {
             if (scope && !scope.has(id)) continue;
             let state;

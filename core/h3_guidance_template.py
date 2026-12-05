@@ -23,7 +23,7 @@ def _path():
     return TEMPLATE_PATH
 
 
-def _validate(template):
+def validate_template(template):
     defaults = _defaults()
     if not isinstance(template, dict) or template.keys() != defaults.keys():
         raise ValueError("The H3 prompt template must contain its five prompt sections.")
@@ -37,7 +37,7 @@ def _validate(template):
 
 
 def load_template():
-    return _validate(read_json_object(_path(), default=_defaults()))
+    return validate_template(read_json_object(_path(), default=_defaults()))
 
 
 def template_revision(template):
@@ -51,7 +51,7 @@ def editor_document():
 
 
 def save_template(template, revision):
-    _validate(template)
+    validate_template(template)
 
     def update(current):
         if template_revision(current) != revision:

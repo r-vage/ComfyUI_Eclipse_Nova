@@ -69,7 +69,7 @@ soundtrack as well. It starts at zero, is converted to 48 kHz stereo, and is
 trimmed or silence-padded to the video duration. Leave it disconnected to retain
 native VIDEO audio. A timeline without connected audio produces silent video.
 
-In **Unified Video Timeline Nova.5**, **Upscale** receives the adjusted video,
+In **MiniMaxH3 Unified Timeline VFLIRT2VA N.6**, **Upscale** receives the adjusted video,
 the captioned video or the assembled footage, in that priority order. Reviewed
 lyrics are applied at render size and scale with the picture. Enable **Upscale**
 in **START HERE** for a final resize. When it is off, **Save Video Data** uses

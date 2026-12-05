@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import comfy.sample  # type: ignore
 import comfy.samplers  # type: ignore
 import comfy.utils  # type: ignore
+import latent_preview  # type: ignore
 import nodes  # type: ignore
 import torch
 from comfy_api.latest import io  # type: ignore
@@ -16,6 +17,8 @@ from .logger import log
 from .sampler_preview import prepare_callback
 
 _LOG_PREFIX = "Sampler (Kargim)"
+# Position of seed among the ten serialized widgets in the 4.4.28 schema.
+_CLASSIC_SEED_WIDGET_INDEX = 9
 
 # Same seed generator state for backend resolution
 initial_random_state = random.getstate()
@@ -39,7 +42,7 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
                   preview_mode="Preview", tiled_decode=False, tile_size=512,
                   latent=None, image=None, pipe=None, allow_overwrite=False,
                   *, prompt=None, extra_pnginfo=None, unique_id=None, alpha=True, sampling_function=None,
-                  decode=True, positive_only=False):
+                  decode=True, positive_only=False, classic=False):
     def is_input_connected(key):
         if prompt is not None and unique_id is not None and unique_id in prompt:
             node_inputs = prompt[unique_id].get("inputs", {})
@@ -129,7 +132,7 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
         )
 
         if unique_id is not None:
-            if extra_pnginfo is not None:
+            if extra_pnginfo is not None and not classic:
                 workflow_node = get_workflow_node(extra_pnginfo, unique_id)
                 if workflow_node is not None and "widgets_values" in workflow_node:
                     for index, widget_value in enumerate(
@@ -137,14 +140,20 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
                     ):
                         if widget_value == original_seed:
                             workflow_node["widgets_values"][index] = seed
-            if prompt is not None:
-                prompt_node = prompt[str(unique_id)]
-                if (
-                    prompt_node is not None
-                    and "inputs" in prompt_node
-                    and "seed" in prompt_node["inputs"]
-                ):
-                    prompt_node["inputs"]["seed"] = seed
+            prompt_inputs = (prompt or {}).get(str(unique_id), {}).get("inputs", {})
+            if prompt_inputs.get("seed") == original_seed:
+                prompt_inputs["seed"] = seed
+
+    if classic and extra_pnginfo and unique_id is not None:
+        # A wired or pipe seed may only become known here. Keep the executable
+        # link and record the actual value before PreviewImage embeds the workflow.
+        saved = get_workflow_node(extra_pnginfo, str(unique_id))
+        if saved is not None:
+            values = saved.get("widgets_values")
+            if isinstance(values, list) and len(values) > _CLASSIC_SEED_WIDGET_INDEX:
+                values[_CLASSIC_SEED_WIDGET_INDEX] = seed
+            if isinstance(saved.get("widgets_values_named"), dict):
+                saved["widgets_values_named"]["seed"] = seed
 
     # Resolve latent and image inputs
     resolved_image = image
@@ -201,7 +210,10 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
         if "noise_mask" in resolved_latent:
             noise_mask = resolved_latent["noise_mask"]
 
-        callback = prepare_callback(model, steps, preview_enabled=preview_mode != "None")
+        if classic:
+            callback = latent_preview.prepare_callback(model, steps) if preview_mode != "None" else None
+        else:
+            callback = prepare_callback(model, steps, preview_enabled=preview_mode != "None")
         try:
             disable_pbar = not comfy.utils.PROGRESS_BAR_ENABLED
             batch_size = latent_samples.shape[0]
@@ -262,7 +274,9 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
                     seed=seed,
                 )
         finally:
-            callback.release()
+            if not classic:
+                callback.release()
+            del callback
 
     latent_output = resolved_latent.copy()
     latent_output.pop("downscale_ratio_spacial", None)
@@ -302,6 +316,8 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
             images=images, prompt=prompt, extra_pnginfo=extra_pnginfo
         )
         ui_output = save_result.get("ui", {})
+    if classic:
+        ui_output["eclipse_classic_seed"] = [str(seed)]
 
     # Extract dimensions from images tensor (shape: [batch, height, width, channels])
     height = (pipe or {}).get("height", 0)

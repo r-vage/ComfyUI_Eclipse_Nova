@@ -3,7 +3,7 @@ import { nextSeed } from './eclipse-panel-seed.js';
 import { executionScope } from './eclipse-execution-scope.js';
 import { NODE_ID, EDITOR_KEY, StandaloneSeedState } from './eclipse-seed-state.js';
 import { enterGraphToPromptHook, exitGraphToPromptHook, getGraphNodeList, hasCurrentQueuedSeed,
-    storeQueuedSeed, findWorkflowNode } from './eclipse-seed-utils.js';
+    storeQueuedSeed, findWorkflowNode, cloneWorkflowJson } from './eclipse-seed-utils.js';
 
 function liveNode(graph, key) {
     const parts = String(key).split(':');
@@ -19,8 +19,11 @@ function fixedConfiguration(state, value) {
 function saveWorkflow(snapshot, id, raw, value) {
     const node = findWorkflowNode(snapshot.workflow, id);
     if (!node) return;
-    node.widgets_values = [raw]; node.properties ??= {};
-    node.properties[EDITOR_KEY] = { ...node.properties[EDITOR_KEY], lastSeed: value };
+    node.widgets_values = [raw];
+    if (node.widgets_values_named) {
+        node.widgets_values_named = { ...node.widgets_values_named, configuration: raw };
+    }
+    node.properties = { ...node.properties, [EDITOR_KEY]: { ...node.properties?.[EDITOR_KEY], lastSeed: value } };
 }
 
 export function resolveNodeSeed(controller) {
@@ -70,7 +73,7 @@ export function installStandaloneSeedHooks(api, app, controllers) {
                 snapshot.output[outputKey].inputs.configuration = raw;
                 const saved = findWorkflowNode(snapshot.workflow, outputKey);
                 controller.pendingSeed = { raw, before: controller.value(), value,
-                    saved: saved ? structuredClone(saved) : null };
+                    saved: saved ? cloneWorkflowJson(saved) : null };
                 saveWorkflow(snapshot, outputKey, raw, value);
             }
             return snapshot;
@@ -79,7 +82,7 @@ export function installStandaloneSeedHooks(api, app, controllers) {
     const queueHook = async function (number, prompt, ...rest) {
         const entries = Object.entries(prompt?.output ?? {}).filter(([, node]) => node.class_type === NODE_ID);
         if (!entries.length) return originalQueue.call(this, number, prompt, ...rest);
-        const snapshot = structuredClone(prompt), updates = [], scope = executionScope(prompt, rest[0]);
+        const snapshot = cloneWorkflowJson(prompt), updates = [], scope = executionScope(prompt, rest[0]);
         for (const [id, entry] of entries) {
             const raw = entry.inputs?.configuration;
             const node = liveNode(app.rootGraph ?? app.graph, id), controller = controllers.get(node);
@@ -90,6 +93,7 @@ export function installStandaloneSeedHooks(api, app, controllers) {
                     const saved = findWorkflowNode(snapshot.workflow, id);
                     if (saved && pending.saved) {
                         saved.widgets_values = pending.saved.widgets_values;
+                        if (pending.saved.widgets_values_named) saved.widgets_values_named = pending.saved.widgets_values_named;
                         if (pending.saved.properties) saved.properties = pending.saved.properties;
                         else delete saved.properties;
                     }

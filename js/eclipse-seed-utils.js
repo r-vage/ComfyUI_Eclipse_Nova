@@ -3,6 +3,12 @@ let _cachedNodeList = null;
 let _hookDepth = 0;
 let _queueEpoch = 0;
 
+// ComfyUI submits workflow data as JSON. Reactive proxies can serialize to JSON
+// even though structuredClone rejects them.
+export function cloneWorkflowJson(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+
 export function hasCurrentQueuedSeed(node, field) {
     if (node?.[field] == null) return false;
     if (_hookDepth === 0) return true;
@@ -53,6 +59,16 @@ export function getGraphNodeList(rootGraph) {
     walk(rootGraph, '');
     _cachedNodeList = results;
     return results;
+}
+
+// Resolve a queued or executed node from the root, even while a subgraph is open.
+export function findExecutionNode(graph, outputKey) {
+    let node;
+    for (const id of String(outputKey).split(':')) {
+        node = graph?.getNodeById(id);
+        graph = node?.subgraph;
+    }
+    return node;
 }
 
 // Find a node in workflow JSON data by its colon-path outputKey (e.g. "42:7").

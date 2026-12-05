@@ -1,6 +1,24 @@
 # Video Timeline
 
-Open `Unified_Video_Timeline_Nova.5.json` in ComfyUI to follow this guide. The workflow has a separate Civitai page. [Workflow release page](https://civitai.red/models/3061803/lipsync-minimax-h3-wan-infinitetalk-h3-native-tfl2va-ref2va)
+Open `MiniMaxH3_Unified_Timeline_VFLIRT2VA_N.6.json` in ComfyUI for the full workflow, including song generation, lip-sync and lyric overlays. `MiniMaxH3_Timeline_VFLIRT2VA_N.6.json` covers Native H3 and source-guided video with an optional soundtrack. [Unified workflow release page](https://civitai.red/models/3061803/lipsync-minimax-h3-wan-infinitetalk-h3-native-tfl2va-ref2va)
+
+**VFLIRT2VA** names five ways to guide a shot. Each mode ends in **2VA**, meaning **to video and audio**. The model and soundtrack settings determine what you hear.
+
+| Mode | Input | How it guides the shot |
+| --- | --- | --- |
+| **V2VA** | Video | A driving clip supplies the movement and camera timing. |
+| **FL2VA** | First and last frames | Choose **First and last** to guide the shot from an opening still to a closing still. |
+| **I2VA** | Image | Choose **First frame** to animate a still from its starting pose and composition. |
+| **R2VA** (Ref2VA) | Reference image | Choose **Active reference** to carry the subject’s appearance into new poses and camera angles. |
+| **T2VA** | Text | Describe the scene and action in a prompt with the image and video inputs off. |
+
+## What’s new in N.6
+
+Both saved workflows enable **Remove guide background**. Inspect the BiRefNet foreground in **Preview remove guide** before sending it to the motion preprocessor. The optional writer now describes each assigned target still once and adds its appearance to the matching shots in **Final generation prompts**.
+
+For H3 video-to-video, **Edit H3 prompt template** now previews the full prompt as you type. The default asks H3 to keep the target picture’s subject and setting and hold the pose reached in the driving video during pauses.
+
+## Choose a render path
 
 Choose the render path in **Video Timeline Planner** and the duration mode in **Video Timeline Duration**. The planner report gives the retained frame count, duration and number of render parts before sampling.
 
@@ -24,11 +42,17 @@ For H3, **Automatic** sends moving outlines to Ref2VA when the planner has a tar
 
 With a target picture, the generated prompt asks H3 to preserve the subject’s identity, including facial features, hair, proportions and clothing. It also assigns the background to `<Picture 1>`, keeping the location’s layout, colors and lighting consistent as the camera moves. Each timed shot places `<Subject 1>` in that setting and takes the performance, framing and camera timing from `<Video 1>`. Start a **New run** to use a changed guide and see the generated text in **Prompt Review**. Resume and Update start from the recorded guide and prompts.
 
-Open **Video Source Guidance → Edit H3 prompt template** to edit the wording shared by new H3 video-to-video runs. Under **Prompt section**, choose **Summary** for the overall direction, **Reference retention** for identity and background, or **Shot instructions** for the action repeated at each planned shot. The other sections control the reference definitions and picture instructions for ControlNet. The planner selects the text for the connected picture, video and audio and inserts the shot timings. **Save** writes `prompts/h3_video_source.json`. **Restore default** loads the shipped wording into the editor and **Save** applies it. Use **Part Prompt Editor** for an individual part of a saved run.
+Open **Video Source Guidance → Edit H3 prompt template** to edit the wording shared by new H3 video-to-video runs. Under **Prompt section**, choose **Summary** for the overall direction, **Reference retention** for identity, background and held poses, or **Shot instructions** for the action repeated at each planned shot. The other sections control the reference definitions and picture instructions for ControlNet. The default assigns appearance and setting to the picture and keeps the pose reached in the guide during pauses, including at the end of a shot.
+
+**Full prompt preview** assembles unsaved edits as you type. Open **Preview inputs** to choose the guide, include a target picture or conditioning audio, and paste planned shot text with its timings. These controls affect only the preview. The planner uses the inputs and shot timings from the run. **Save** writes `prompts/h3_video_source.json`. **Restore default** loads the shipped wording into the editor and **Save** applies it. Use **Part Prompt Editor** for an individual part of a saved run.
 
 For LTX and VACE, **Automatic** uses Canny edges. For SCAIL, it uses 3D pose. **Prepared control video** reads an already annotated video from the same reference input. **Strength** controls the model's structural adapter.
 
 To adjust and preview a motion guide, enable **Motion guide preprocessor** in **START HERE**. **Video AIO Preprocessor** reads the loaded video or playlist in frame batches and shows the settings of the selected image preprocessor. The list includes ComfyUI **Canny** and the available processors from **AIO Aux Preprocessor**. **CannyEdgePreprocessor** uses integer thresholds from 0 to 255. ComfyUI **Canny** uses fractional thresholds. Lower **frames_per_batch** to reduce working memory. The preview keeps the source timing and audio. Enable **Pause** on **Preview motion guide** to review it before sampling.
+
+To exclude the background from an edge, depth or pose guide, keep **Remove guide background** and **Motion guide preprocessor** enabled in **START HERE**. The BiRefNet group sits between the video loader and the preprocessor. Turn removal off to process the original footage. With it on, keep **fill_background** enabled and the color black. BiRefNet’s **frames_per_batch** controls how many frames it processes together (1–64, default 1). The preprocessor has its own batch size. Both paths preserve the original footage for cut detection, timing and embedded audio.
+
+**General** is the default BiRefNet model. The node reuses checkpoints in `models/BiRefNet` and configured `birefnet` folders. Selecting a missing model downloads its weights on first use from the same Hugging Face repository as the original loader. Turn off **fill_background** for a transparent image or video. Image batches also return a foreground **mask**. Enable **video_mask_batch** only when a downstream node needs the full mask sequence in RAM. [Original BiRefNet loader and model sources](https://github.com/lldacing/ComfyUI_BiRefNet_ll/blob/main/birefnetNode.py)
 
 The group sends its previewed video to the optional **prepared_video** input on **Video Source Guidance**. The planner still reads the original footage for duration, playlist joins and scene detection. With the group muted, guidance computes the selected guide from that footage. A new run saves the guide with its processor settings. Resume and part replacement reuse those saved frames.
 
@@ -120,7 +144,9 @@ For story or manual directions, enter cut times in seconds on the reference vide
 
 For a story per picture, give the writer and planner the same ordered stills. Choose **Per source clip** and leave cut times empty. With three pictures and **Story clips** set to `2`, **Seconds per clip** set to `10` gives six ten-second scenes. **Total seconds** set to `30` gives six five-second scenes. An automatic story count can give each picture a different number of scenes. A plain list of manual prompts divides evenly among the pictures. For Native H3, **Active reference** keeps the assigned still available during each render. **Continue shot** carries motion across renders, including when the picture changes. Set an outgoing scene's transition to **Cut** when the next picture should start fresh.
 
-After planning, **Optional Smart LM · describe each scene** can expand each selected direction using its assigned still when available. Set **Story clips** to **1** here. With **MiniMax H3 I2VA Timeline**, **Frames** and **Together: Off**, three planned stills give three descriptions even if every scene direction is blank. You can also give each still its own text direction. For directions alone, use **MiniMax H3 T2VA Timeline**. Leave the writer off to send the manual, story or analyzed directions directly to prompt assembly.
+Both saved workflows enable **Optional Smart LM · scenes or appearance** for a writing pass after planning. Mute the group to skip it. In video-to-video, **Video Timeline Writer Inputs** sends each assigned target still to a vision-capable chat model once. Set the loader to **Frames** and **Together: Off**. Choose **Appearance Description** under **Tasks** on **Smart LM Loader**. Its instructions work with an empty **Prompt**. Enter optional guidance there to emphasize a detail across the selected pictures. Connect the loader’s text to **writer_results** on **Video Timeline Generation Prompts**. Each shot keeps its original direction and gains the description of its assigned picture. Shots sharing a picture reuse the description. With no target picture the writer is skipped. Source-video motion and cuts come from the reference footage.
+
+In Native H3, H3 lip-sync and WAN InfiniteTalk the same writer can expand each selected direction using its assigned still when available. Set **Story clips** to **1** here. With **MiniMax H3 I2VA Timeline**, **Frames** and **Together: Off**, three planned stills give three descriptions even if every scene direction is blank. You can also give each still its own text direction. For directions alone, use **MiniMax H3 T2VA Timeline**. Leave the writer off to send the manual, story or analyzed directions directly to prompt assembly.
 
 Enter the shared instruction in **Global direction for every scene**. For a Native H3 story prompt beginning with `integrated_multimodal_description: [Shot 1]`, **Apply global direction to every scene** keeps that opening and places the global direction immediately before the action. A single shot written in plain prose stays in prose. Soundscape and music follow the visuals. When a prompt contains several shots, the global direction opens the first shot and later shots retain their cues. For H3 lip-sync, singing and lip-sync directions belong in the visual description and `overall_soundscape` starts at `N/A` because the run uses the supplied audio.
 
@@ -161,7 +187,7 @@ In **START HERE**, enable **Review lyrics on black** to review the recording bef
 - Press **Play** on **Preview on black before video generation** to run the test on its own. Copy the displayed words or full-song timing into the corresponding correction field, enable **Manual corrections**, and replay it. Each test saves the reviewed values in the output folder under `lyric_reviews/`.
 - Enable **Final lyric overlay** to apply that review to the assembled footage at its render dimensions. A persistent run restores its review from the checkpoint. To use a separately exported review, paste it into **Import caption review JSON** and enable **Use exported review JSON**. Both options work with the black test off.
 
-Unified Nova.5 applies **Final lyric overlay → Video adjustments → Upscale → Save Video Data**. Each finishing group has its own switch in **START HERE**. The font and outline use the same pixel sizes as the black test at the same canvas dimensions. If **Scale** in Video adjustments or **Upscale** resizes the picture, the lettering scales with it. When adjustments already produce your delivery size, leave **Upscale** off. **Save Video Data** previews the final result.
+The Unified workflow applies **Final lyric overlay → Video adjustments → Upscale → Save Video Data**. Each finishing group has its own switch in **START HERE**. The font and outline use the same pixel sizes as the black test at the same canvas dimensions. If **Scale** in Video adjustments or **Upscale** resizes the picture, the lettering scales with it. When adjustments already produce your delivery size, leave **Upscale** off. **Save Video Data** previews the final result.
 
 ## Saved runs
 
@@ -177,7 +203,7 @@ For a one-part change, choose **Update selected run** and the part number. Read 
 
 ## Updating older workflows
 
-Unified Video Timeline Nova.5 already uses the surviving node IDs. Older copies that contain a retired ID show a missing node. Open Nova.5 alongside the older graph to match the connections.
+Both N.6 workflows use the current node IDs. Older copies that contain a retired ID show a missing node. Open the corresponding N.6 workflow alongside the older graph to match the connections.
 
 | Missing node in an older workflow | How to update it |
 | --- | --- |

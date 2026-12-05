@@ -15,6 +15,7 @@ from ..core.video_source_guidance import (
     GUIDED_MODELS,
     H3_VIDEO,
     MODEL_AUDIO,
+    is_guided,
 )
 from ..core.video_timeline import (
     AUTO_SHOT_TIMINGS,
@@ -204,14 +205,31 @@ class RvVideo_TimelineGenerationPrompts(io.ComfyNode):
                                 tooltip="One text per planned shot, in display order. Set Story clips to 1 on a SmartLLM writer after the planner. Leave disconnected to use the original scene directions."),
                 io.String.Input("sound_description", optional=True, force_input=True,
                                 tooltip="Native H3 and H3 video to video. Enter ambient sound as plain text, or use overall_soundscape: and non_diegetic_music: on separate lines. Each filled section overrides the corresponding scene audio after the visuals."),
+                io.String.Input("writer_results", optional=True, force_input=True, lazy=True,
+                                tooltip="From Video Timeline Writer Inputs via Smart LM. Video-to-video adds one appearance per assigned target picture to the existing direction. Other modes use one written scene per shot."),
             ],
             outputs=[io.String.Output("prompts", is_output_list=True)],
             description="Place the global direction before the scene action. Native H3 preserves the writer's visual heading and shot cue when present. A plain single shot stays in prose. Soundscape and music follow the visuals. Grouped H3 lip-sync condenses long generated motion descriptions and cues vocal articulation in each performance shot. Its soundscape is N/A.")
 
     @classmethod
-    def execute(cls, timeline, descriptions=None, sound_description=None):
+    def check_lazy_status(cls, timeline, descriptions=None, **inputs):
+        # A pending link on a list-input node is (None,). A resolved, muted writer can return [None].
+        pending = inputs.get("writer_results", ())
+        if not missing_input(pending) or isinstance(pending, list):
+            return []
+        draft = unwrap_value(timeline)
+        if is_guided(draft.plan):
+            if not draft.target_image_indices:
+                return []
+        elif _optional_prompts(descriptions) is not None:
+            return []
+        return ["writer_results"]
+
+    @classmethod
+    def execute(cls, timeline, descriptions=None, sound_description=None, writer_results=None):
         return io.NodeOutput(unwrap_value(timeline).generation_prompts(
-            _optional_prompts(descriptions), sound_description=unwrap_value(sound_description) or ""))
+            _optional_prompts(descriptions), sound_description=unwrap_value(sound_description) or "",
+            writer_results=_optional_prompts(writer_results)))
 
 
 class RvVideo_TimelineIO(io.ComfyNode):

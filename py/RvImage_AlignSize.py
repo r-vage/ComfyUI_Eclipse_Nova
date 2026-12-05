@@ -1,7 +1,7 @@
 #
 # Image Align Size — adjusts image dimensions to be divisible by a given number.
 # Fixes errors from models that require specific divisibility (e.g. BiRefNet
-# requires dims divisible by 31 for its patch rearrangement).
+# uses a 32-pixel stride for its patch rearrangement).
 #
 # Modes: shrink (crop center), grow (pad with solid/edge color), or resize
 # (scale to nearest valid size using interpolation).
@@ -50,7 +50,7 @@ class RvImage_AlignSize(OperationPanel, io.ComfyNode):
             display_name="Image Align Size",
             description="Adjusts image dimensions to be divisible by a given number. "
             "Fixes errors from models requiring specific divisibility "
-            "(e.g. BiRefNet needs dims divisible by 31). "
+            "(e.g. BiRefNet uses a 32-pixel stride). "
             "Modes: shrink (center crop), grow (pad), or resize (interpolate).",
             category=CATEGORY.MAIN.value + CATEGORY.IMAGE_TRANSFORMS.value,
             inputs=[
@@ -61,7 +61,7 @@ class RvImage_AlignSize(OperationPanel, io.ComfyNode):
                     min=1,
                     max=512,
                     step=1,
-                    tooltip="Target divisibility. E.g. 31 for BiRefNet, 8 for VAE, 64 for some upscalers.",
+                    tooltip="Target divisibility. Common examples are 32 for BiRefNet, 8 for a VAE and 64 for some upscalers.",
                 ),
                 io.Combo.Input(
                     "mode",

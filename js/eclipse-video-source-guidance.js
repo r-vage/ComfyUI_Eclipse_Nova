@@ -56,7 +56,7 @@ app.registerExtension({
             const result = created?.apply(this, arguments);
             let editor;
             this.addWidget('button', 'Edit H3 prompt template', null, () => {
-                if (!editor?.open) editor = openH3TemplateEditor();
+                if (!editor?.open) editor = openH3TemplateEditor(this);
             }, { serialize: false });
             const removed = this.onRemoved;
             this.onRemoved = function () {

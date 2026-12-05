@@ -81,6 +81,7 @@ class EclipseExtension(ComfyExtension):
         from .py.RvImage_BatchExtendWithRife import RvImage_BatchExtendWithRife
         from .py.RvImage_InsetCrop import RvImage_InsetCrop
         from .py.RvImage_FilterAdjustmentsAdvanced import RvImage_FilterAdjustmentsAdvanced
+        from .py.RvImage_BiRefNetBackgroundRemoval import RvImage_BiRefNetBackgroundRemoval
 
         # Audio nodes (diffusion loaders live in ComfyUI_SmartModelLoader)
         from .py.RvVideo_RenderLyricCaptions import RvVideo_RenderLyricCaptions
@@ -99,6 +100,7 @@ class EclipseExtension(ComfyExtension):
 
         # Sampler nodes
         from .py.RvSampler_KSamplerKargim import RvSampler_KSamplerKargim
+        from .py.RvSampler_KSamplerKargimClassic import RvSampler_KSamplerKargimClassic
         from .py.RvSampler_KSamplerAdvanced import RvSampler_KSamplerAdvanced
         from .py.RvPipe_IO_KSampler import RvPipe_IO_KSampler
         from .py.RvPipe_IO_Detailer import RvPipe_IO_Detailer
@@ -200,6 +202,7 @@ class EclipseExtension(ComfyExtension):
         from .py.RvAudio_LoopAlignSilence import RvAudio_LoopAlignSilence
         from .py.RvVideo_WanLipSyncConditioning import RvVideo_WanLipSyncConditioning
         from .py.RvVideo_TimelineDuration import RvVideo_TimelineDuration
+        from .py.RvVideo_TimelineWriterInputs import RvVideo_TimelineWriterInputs
         from .py.RvVideo_SceneTransitions import RvVideo_ApplySceneTransitions, RvVideo_TransitionToNext
         from .py.RvVideo_GuidancePreprocessor import RvVideo_GuidancePreprocessor
         from .py.RvVideo_SourceGuidance import RvVideo_GuidedConditioning, RvVideo_GuidedDecode, RvVideo_SourceGuidance
@@ -287,6 +290,7 @@ class EclipseExtension(ComfyExtension):
             RvImage_BatchExtendWithRife,
             RvImage_InsetCrop,
             RvImage_FilterAdjustmentsAdvanced,
+            RvImage_BiRefNetBackgroundRemoval,
             # Audio
             RvVideo_RenderLyricCaptions,
             RvVideo_RenderLyricCaptionsPipe,
@@ -302,6 +306,7 @@ class EclipseExtension(ComfyExtension):
             RvLogic_DualSeed,
             # Sampler
             RvSampler_KSamplerKargim,
+            RvSampler_KSamplerKargimClassic,
             RvSampler_KSamplerAdvanced,
             RvPipe_IO_KSampler,
             RvPipe_IO_Detailer,
@@ -390,6 +395,7 @@ class EclipseExtension(ComfyExtension):
             RvAudio_LoopAlignSilence,
             RvVideo_WanLipSyncConditioning,
             RvVideo_TimelineDuration,
+            RvVideo_TimelineWriterInputs,
             RvVideo_TransitionToNext, RvVideo_ApplySceneTransitions,
             RvVideo_GuidancePreprocessor, RvVideo_GuidedConditioning, RvVideo_GuidedDecode, RvVideo_SourceGuidance,
             RvVideo_TimelineAudio, RvVideo_TimelinePlanner, RvVideo_TimelineIO, RvVideo_TimelineSelect,

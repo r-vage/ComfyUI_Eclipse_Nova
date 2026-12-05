@@ -501,6 +501,7 @@ class SmartPromptEndpoints:
     def __init__(self):
         from . import h3_guidance_template, smart_prompt
         from .json_store import JsonStoreError
+        from .request_security import same_origin_browser_request
 
         async def respond(operation, *args):
             try:
@@ -536,6 +537,18 @@ class SmartPromptEndpoints:
         @PromptServer.instance.routes.get("/eclipse-nova/video/source-guidance/template")
         async def h3_prompt_template(_request):
             return await respond(h3_guidance_template.editor_document)
+
+        @PromptServer.instance.routes.post("/eclipse-nova/video/source-guidance/template/preview")
+        async def preview_h3_prompt_template(request):
+            from .minimax_h3_prompts import preview_reference_prompt
+
+            if not same_origin_browser_request(request):
+                return web.json_response({"error": "Cross-origin preview request rejected."}, status=403)
+            data = await read_json_object_request(request, max_bytes=96 * 1024)
+            if set(data) != {"template", "guide", "pictured", "audio", "shot_text"}:
+                return web.json_response({"error": "Expected a draft template and its preview inputs."}, status=400)
+            return await respond(preview_reference_prompt, data["template"], data["guide"],
+                                 data["pictured"], data["audio"], data["shot_text"])
 
         @PromptServer.instance.routes.post("/eclipse-nova/video/source-guidance/template")
         async def save_h3_prompt_template(request):

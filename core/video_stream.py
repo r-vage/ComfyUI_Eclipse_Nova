@@ -25,7 +25,7 @@ from .video_timing import VideoTiming, check_media_interrupt, join_timing
 
 
 def encode_processed_video(media, source, frames, prefix):
-    """Write a stream of processed RGB tensors on the source's frame and audio clocks."""
+    """Write processed RGB or RGBA tensors on the source's frame and audio clocks."""
     import folder_paths
 
     from .frame_timeline import raise_storage_error
@@ -45,7 +45,7 @@ def encode_processed_video(media, source, frames, prefix):
             descriptor, path = tempfile.mkstemp(prefix=prefix, suffix=".mov", dir=directory)
             os.close(descriptor)
             encode_timed_video(chain((first,), map(rgb8, frames)), source.timing, source.audio(), path,
-                               width=width, height=height, preset="veryfast", lossless=True)
+                               width=width, height=height, preset="veryfast", lossless=True, alpha=first.shape[-1] == 4)
         result = TemporaryVideo.cached_output(path, preview_compatible=False)
         for key in ("eclipse_source_has_audio", "eclipse_source_clips", "eclipse_reference_lengths"):
             if hasattr(media, key):
@@ -69,7 +69,7 @@ class VideoFrameSource:
     audio_format: tuple[int, int] = (48000, 2)
 
 
-def video_frame_source(video, *, preserve_audio_format=False):
+def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False):
     from .frame_timeline import FrameTimeline
     from .video_clip_append import MemoryClipVideo
 
@@ -94,7 +94,8 @@ def video_frame_source(video, *, preserve_audio_format=False):
             lambda: (frame for images, _ in video.chunks for frame in images),
             lambda: component_audio(video.get_audio(), timing.duration), recording is not None, audio_format(recording))
     if isinstance(video, InputImpl.VideoFromList):
-        parts = [video_frame_source(item, preserve_audio_format=preserve_audio_format) for item in video.videos]
+        parts = [video_frame_source(item, preserve_audio_format=preserve_audio_format, allow_alpha=allow_alpha)
+                 for item in video.videos]
         if len({(item.width, item.height) for item in parts}) != 1:
             raise ValueError("VIDEO clips must have matching dimensions before upscaling")
         timing = join_timing((index, item.timing) for index, item in enumerate(parts))
@@ -131,7 +132,7 @@ def video_frame_source(video, *, preserve_audio_format=False):
 
     if isinstance(video, InputImpl.VideoFromFile):
         source = video.get_stream_source()
-        scan = scan_video(source)
+        scan = scan_video(source, allow_alpha=allow_alpha)
         start_time, duration = video.get_active_trim_window()
         start = int(start_time / scan.time_base) * scan.time_base
         end = int((start_time + duration) / scan.time_base) * scan.time_base if duration else None
@@ -179,8 +180,9 @@ def video_frame_source(video, *, preserve_audio_format=False):
                         break
                     if index < first:
                         continue
+                    rgba = allow_alpha and (frame.format.name == "pal8" or any(c.is_alpha for c in frame.format.components))
                     if crop is not None:
-                        array = frame.to_ndarray(format="rgb24")
+                        array = frame.to_ndarray(format="rgba" if rgba else "rgb24")
                         if frame.rotation:
                             array = np.rot90(array, k=round(frame.rotation / 90) % 4)
                         if rect:
@@ -188,7 +190,7 @@ def video_frame_source(video, *, preserve_audio_format=False):
                             array = array[y:y + h, x:x + w]
                         array = np.ascontiguousarray(array)
                     else:
-                        array = _pixels(frame, stream)
+                        array = _pixels(frame, stream, allow_alpha=rgba)
                     yield array
 
         def audio():
@@ -200,13 +202,21 @@ def video_frame_source(video, *, preserve_audio_format=False):
     if isinstance(video, InputImpl.VideoFromComponents):
         components = video.get_components()
         images = components.images
-        if components.alpha is not None or video.get_color_space() not in ("sRGB", "auto"):
+        if (components.alpha is not None and not allow_alpha) or video.get_color_space() not in ("sRGB", "auto"):
             raise ValueError("Video upscaling requires SDR RGB; convert HDR or composite alpha first")
-        if images.ndim != 4 or images.shape[-1] != 3 or not len(images):
+        if images.ndim != 4 or images.shape[-1] not in ((3, 4) if allow_alpha else (3,)) or not len(images):
             raise ValueError("VIDEO components must contain a nonempty RGB image batch")
         timing = VideoTiming.constant(len(images), components.frame_rate)
+
+        def frames():
+            if components.alpha is None:
+                yield from images
+                return
+            for image, alpha in zip(images, components.alpha, strict=True):
+                yield torch.cat((image[..., :3], alpha.reshape(*image.shape[:2], 1)), dim=-1)
+
         return VideoFrameSource(
-            images.shape[2], images.shape[1], timing, lambda: iter(images),
+            images.shape[2], images.shape[1], timing, frames,
             lambda: component_audio(components.audio, timing.duration),
             components.audio is not None, audio_format(components.audio),
         )

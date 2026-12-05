@@ -102,14 +102,14 @@ def join_timing(parts):
     return VideoTiming(tuple(durations), tuple(spans))
 
 
-def _rgb_array(frame):
+def _rgb_array(frame, *, alpha=False):
     if isinstance(frame, torch.Tensor):
         frame = frame.detach().cpu().numpy()
     frame = np.asarray(frame)
     if frame.ndim == 4 and frame.shape[0] == 1:
         frame = frame[0]
-    if frame.ndim != 3 or frame.shape[-1] != 3:
-        raise ValueError("Timed video encoding requires RGB frames")
+    if frame.ndim != 3 or frame.shape[-1] != (4 if alpha else 3):
+        raise ValueError(f"Timed video encoding requires {'RGBA' if alpha else 'RGB'} frames")
     if frame.dtype != np.uint8:
         frame = np.clip(frame * 255, 0, 255).astype(np.uint8)
     return np.ascontiguousarray(frame)
@@ -117,10 +117,12 @@ def _rgb_array(frame):
 
 def encode_timed_video(frames, timing, audio, path, *, width, height,
                        codec="libx264", crf=18, preset="medium", metadata=None,
-                       lossless=False):
+                       lossless=False, alpha=False):
     # Stream pixels; only the explicitly requested IMAGE output allocates a batch.
     if not isinstance(timing, VideoTiming):
         raise TypeError("Expected Eclipse video timing")
+    if alpha and not lossless:
+        raise ValueError("RGBA frames require lossless encoding")
     denominator = lcm(*(value.denominator for value in timing.durations))
     if denominator > 2_000_000_000:
         raise ValueError("Source timestamps need an unsupported encoder time base")
@@ -131,15 +133,22 @@ def encode_timed_video(frames, timing, audio, path, *, width, height,
     try:
         for key, value in (metadata or {}).items():
             container.metadata[key] = value if isinstance(value, str) else json.dumps(value)
-        stream = container.add_stream("libx264rgb" if lossless else codec, rate=Fraction(len(timing), 1) / timing.duration)
+        if lossless:
+            codec = "png" if alpha else "libx264rgb"
+        stream = container.add_stream(codec, rate=Fraction(len(timing), 1) / timing.duration)
         stream.width, stream.height = encoded_width, encoded_height
-        stream.pix_fmt = "rgb24" if lossless else "yuv420p"
+        pixel_format = "rgba" if alpha else "rgb24"
+        stream.pix_fmt = pixel_format if lossless else "yuv420p"
         stream.codec_context.time_base = time_base
         stream.codec_context.max_b_frames = 0
-        stream.options = {"crf": "0" if lossless else str(crf), "preset": preset}
+        if alpha:
+            stream.options = {"compression_level": "1"}
+        else:
+            stream.options = {"crf": "0" if lossless else str(crf), "preset": preset}
         if lossless:
             # A bounded encoder queue matters as much as bounded inference batches.
-            stream.options["tune"] = "zerolatency"
+            if not alpha:
+                stream.options["tune"] = "zerolatency"
             stream.codec_context.thread_count = 2
         sound = None
         waveform = None
@@ -184,14 +193,14 @@ def encode_timed_video(frames, timing, audio, path, *, width, height,
         for index, duration in enumerate(timing.durations):
             check_media_interrupt()
             try:
-                array = _rgb_array(next(iterator))
+                array = _rgb_array(next(iterator), alpha=alpha)
             except StopIteration as error:
                 raise ValueError("Fewer images than timing entries") from error
             if array.shape[:2] != (height, width):
                 raise ValueError("All frames must match the selected output size")
             if (encoded_height, encoded_width) != (height, width):
                 array = np.pad(array, ((0, height % 2), (0, width % 2), (0, 0)), mode="edge")
-            frame = av.VideoFrame.from_ndarray(array, format="rgb24")
+            frame = av.VideoFrame.from_ndarray(array, format=pixel_format)
             frame.time_base = time_base
             frame.pts = int(position / time_base)
             frame.duration = int(duration / time_base)

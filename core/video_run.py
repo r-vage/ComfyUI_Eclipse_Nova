@@ -244,9 +244,9 @@ def load_video_run(path):
                 seed = int(seed)
             chunks.append(FrameChunk(StoredDirectory(str(file.parent)), start, count, seed))
         else:
-            from comfy_api.latest import InputImpl
+            from .video_clip_append import GeneratedClipVideo
 
-            clip = InputImpl.VideoFromFile(str(file))
+            clip = GeneratedClipVideo(str(file))
             if (start != 0 or clip.get_frame_count() != count
                     or tuple(clip.get_dimensions()) != (width, height)
                     or not math.isclose(float(clip.get_frame_rate()), fps, rel_tol=1e-6)):

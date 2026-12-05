@@ -1,4 +1,4 @@
-# Sampler panels
+# Samplers and sampler settings
 
 **Smart Sampler Settings**, **Eclipse KSampler (Kargim)** and **Detailer (SEGS/pipe)** use the new Eclipse Nova layout in classic canvas and Nodes 2.0. Themed controls and collapsible option bars follow the panel approach inspired by DaSiWa. Choose the palette in [Node designs](Node_Design.md); the panel uses that design’s node background.
 
@@ -42,6 +42,24 @@ At the usual 512-pixel preview size, standard SD/SDXL/SD3/Flux TAESD decoders us
 
 Preview decoders load on the first sampling step and are released before final VAE decoding, including when sampling fails or is interrupted. A preview-only OOM disables live frames for the current run while sampling and progress continue. Final outputs retain full resolution.
 
+## Eclipse KSampler (Kargim Classic)
+
+Choose **🌒 Eclipse Nova / Sampler / Eclipse KSampler (Kargim Classic)** for the native widgets from Eclipse 4.4.28. **Eclipse KSampler (Kargim)** is the panel version. Both take an image or latent and return the updated pipe, model, VAE, positive conditioning, negative conditioning, sampled latent and decoded image.
+
+Classic starts at 8 steps, CFG 1, **res_multistep**, **simple**, denoise 1 and seed 42. Enable **allow_overwrite** to use sampling values supplied by the pipe. A wired sampling input takes priority over both the local widget and the pipe. An available image is VAE-encoded before sampling, including when the pipe also carries a latent.
+
+The three buttons sit directly below the numeric seed in both classic canvas and Nodes 2.0.
+
+| Button | Action |
+|---|---|
+| 🌑 Randomize Each Time | Sets the field to `-1` and chooses a fresh seed for each queue. |
+| 🌕 New Fixed Random | Fills the field with a random seed that repeats on subsequent queues. |
+| 🌘 (Use Last Queued Seed) | Shows the last queued value when available. Click it to reuse that seed as a fixed value. |
+
+Enter `-2` to increment the last queued seed or `-3` to decrement it. Either shortcut starts with a random seed if there is no previous queue. Saving a workflow keeps the shortcut in the editor. The queued workflow records the concrete seed. Wiring the seed hides the three buttons and preserves the connection when you save and reopen the workflow.
+
+**Tiled decode** reveals **tile_size** (512 by default) for VAE encoding and decoding. Classic preserves any alpha channel the VAE decodes. **Preview** uses ComfyUI’s native live sampling preview and replaces it with the final decoded image. Choose **None** to hide both previews while continuing to return the image and latent.
+
 ## Detailer (SEGS/pipe)
 
 The new [Advanced Detailer](Integrated_Detailer.md) uses image/pipe sockets with IO Detailer or IO KSampler. It accepts external detections or internal YOLO, automatically detecting the checkpoint's detection or segmentation type from one model selector spanning both folders. It can then apply SAM2 and edge refinement. The existing SEGS-input node below remains available.
@@ -67,7 +85,7 @@ The **Options** bar enables pipe-setting priority, noise masking, forced inpaint
 
 Completed images remain available through the outputs in their original order and dimensions. Images with no matching segments pass through unchanged. Connect a downstream preview or save node to inspect the completed images.
 
-## Seed controls
+## Panel seed controls
 
 The seed field preserves exact unsigned 64-bit values. Small **− / +** buttons adjust it by one. The three icon buttons randomize each run, reuse the last queued seed, or create a new fixed random seed.
 

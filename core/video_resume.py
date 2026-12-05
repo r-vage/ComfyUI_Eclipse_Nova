@@ -107,7 +107,7 @@ def _copy_media(source, target):
 def _prefix(source, count, storage):
     from comfy_api.latest import InputImpl
 
-    from .video_clip_append import MemoryClipVideo
+    from .video_clip_append import GeneratedClipVideo, MemoryClipVideo
 
     if not count:
         return None
@@ -149,7 +149,7 @@ def _prefix(source, count, storage):
                 file = f"retained_{index:05d}{original.suffix}"
                 _copy_media(original, root / file)
                 entries.append({**entry, "file": file})
-                videos.append(InputImpl.VideoFromFile(str(root / file)))
+                videos.append(GeneratedClipVideo(str(root / file)))
             width, height = source.get_dimensions()
             save_run(root, kind="clips", fps=float(source.get_frame_rate()), width=width, height=height,
                      entries=entries, audio=source.complete_audio)
@@ -220,7 +220,7 @@ def prepare_resume(plan, resume=False, restart_part=0, previous=None, storage=No
 def attach_saved_ending(source, replacement, storage, audio=None):
     from comfy_api.latest import InputImpl
 
-    from .video_clip_append import MemoryClipVideo
+    from .video_clip_append import GeneratedClipVideo, MemoryClipVideo
 
     original, part = replacement.source, replacement.part
     if part == replacement.completed:
@@ -262,7 +262,7 @@ def attach_saved_ending(source, replacement, storage, audio=None):
                 path = staged / f"part_{index:05d}{original_file.suffix}"
                 _copy_media(original_file, path)
                 entries.append({**entry, "file": path.relative_to(root).as_posix()})
-                videos.append(InputImpl.VideoFromFile(str(path)))
+                videos.append(GeneratedClipVideo(str(path)))
             result = InputImpl.VideoFromList(videos, complete_audio=source.complete_audio)
             result._eclipse_run_directory = str(root)
             result._eclipse_run_entries = tuple(entries)

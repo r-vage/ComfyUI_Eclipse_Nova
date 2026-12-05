@@ -13,6 +13,7 @@ from .image_helpers import flatten_images
 from .minimax_h3_clips import H3Clip, H3ClipPlan
 from .minimax_h3_native_plan import fit_soundtrack, source_spans
 from .minimax_h3_prompts import (
+    add_picture_appearance,
     apply_native_sound,
     generation_prompt,
     native_sound_direction,
@@ -112,8 +113,23 @@ class VideoTimeline:
             return tuple(shot for group in self.shot_groups for shot in group.shots)
         return self.scenes
 
-    def generation_prompts(self, descriptions=None, *, sound_description=""):
+    @property
+    def target_image_indices(self):
+        # A guided render group has one target picture, including across its technical continuations.
+        return tuple(dict.fromkeys(scene.image for scene in self.scenes if scene.image is not None))
+
+    def generation_prompts(self, descriptions=None, *, sound_description="", writer_results=None):
         shots = self.description_scenes
+        appearances = {}
+        if writer_results is not None:
+            if is_guided(self.plan):
+                targets = self.target_image_indices
+                if len(writer_results) != len(targets) or any(not isinstance(text, str) or not text.strip() for text in writer_results):
+                    raise ValueError(f"Supply one nonempty appearance description per assigned target picture ({len(targets)} expected). "
+                                     "In Smart LM choose Frames, Together off and a vision-capable model.")
+                appearances = dict(zip(targets, writer_results, strict=True))
+            elif descriptions is None:
+                descriptions = writer_results
         directions = [s.direction for s in shots] if descriptions is None else descriptions
         if len(directions) != len(shots):
             raise ValueError("Supply one description per planned shot in display order "
@@ -158,6 +174,9 @@ class VideoTimeline:
             prompts = [reference_motion_prompt(prompt, pictured=scene.image is not None, outlines=outlines,
                                                video_reference=footage, audio_reference=audio_reference,
                                                template=settings.get("prompt_template"))
+                       for prompt, scene in zip(prompts, self.scenes, strict=True)]
+        if appearances:
+            prompts = [add_picture_appearance(prompt, appearances[scene.image]) if scene.image in appearances else prompt
                        for prompt, scene in zip(prompts, self.scenes, strict=True)]
         return [apply_native_sound(prompt, audio) for prompt in prompts] if audio else prompts
 

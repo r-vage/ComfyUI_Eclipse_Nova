@@ -1,9 +1,11 @@
 # Keep generated video and audio together in files or CPU RAM between iterations.
 import os
 import tempfile
+import weakref
 from fractions import Fraction
 from pathlib import Path
 
+import av
 import folder_paths
 import torch
 from comfy_api.latest import Input, InputImpl, VideoComponents
@@ -11,6 +13,38 @@ from comfy_api.latest import Input, InputImpl, VideoComponents
 from .video_helpers import TemporaryVideo
 from .video_run import create_run_directory, save_run
 from .video_timing import VideoTiming, encode_timed_video
+
+
+class GeneratedClipVideo(InputImpl.VideoFromFile):
+    # Append stores constant-rate RGB pictures and optional mono/stereo PCM.
+    # Keep ComfyUI's decoder whenever it supports the installed PyAV.
+    def get_components(self):
+        try:
+            return super().get_components()
+        except AttributeError as error:
+            # PyAV's Cython setter does not populate AttributeError.name or .obj.
+            if str(error) != "'av.filter.graph.Graph' object has no attribute 'threads'":
+                raise
+
+        from .video_stream import video_frame_source
+
+        source = video_frame_source(self, preserve_audio_format=True)
+        images = torch.empty((len(source.timing), source.height, source.width, 3), dtype=torch.float32)
+        for image, frame in zip(images, source.frames(), strict=True):
+            image.copy_(torch.from_numpy(frame))
+        with av.open(self.get_stream_source()) as container:
+            rate, metadata = container.streams.video[0].average_rate, dict(container.metadata)
+        return VideoComponents(images=images.div_(255), frame_rate=rate, audio=source.audio(), metadata=metadata)
+
+    def as_trimmed(self, start_time=0, duration=0, strict_duration=True):
+        window = super().as_trimmed(start_time, duration, strict_duration)
+        if window is None:
+            return None
+        start, length = window.get_active_trim_window()
+        trimmed = GeneratedClipVideo(window.get_stream_source(), start_time=start, duration=length)
+        # A retained window can outlive the clip list owning its temporary file.
+        trimmed._source_clip = self
+        return trimmed
 
 
 class MemoryClipVideo(Input.Video):
@@ -125,7 +159,9 @@ def append_video_clip(images, keep_frames, fps, audio=None, previous=None, sound
     try:
         encode_timed_video(iter(images[:keep_frames]), timing, audio, path,
                            width=width, height=height, lossless=True, preset="ultrafast")
-        video = InputImpl.VideoFromFile(path) if run else TemporaryVideo(path, preview_compatible=False)
+        video = GeneratedClipVideo(path)
+        if not run:
+            weakref.finalize(video, TemporaryVideo._remove, path)
         result = InputImpl.VideoFromList([previous, video] if previous is not None else [video],
                                         complete_audio=soundtrack)
         if run:

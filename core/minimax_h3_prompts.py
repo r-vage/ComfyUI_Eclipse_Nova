@@ -1,7 +1,7 @@
 # Shared final text resolution for conditioning and saved-part prompt review.
 import re
 
-from .h3_guidance_template import load_template
+from .h3_guidance_template import load_template, validate_template
 from .minimax_h3_segment_plan import (
     H3_FPS,
     task_uses_intentional_camera_cut,
@@ -150,6 +150,34 @@ def generation_prompt(scene, global_prompt, *, supplied_audio, native=False):
 
     music = next((value or "N/A" for key, value in audio_fields if key == "non_diegetic_music"), "N/A")
     return f"{visual}\n\noverall_soundscape: N/A\n\nnon_diegetic_music: {music}"
+
+
+def add_picture_appearance(prompt, description):
+    """Keep the still's appearance with the reference definitions or in the plain visual direction."""
+    appearance = " ".join(description.split())
+    definitions = _REFERENCE_DEFINITIONS.search(prompt)
+    if definitions:
+        pos = definitions.end()
+        return f"{prompt[:pos]}\n<Picture 1> appearance: {appearance}{prompt[pos:]}"
+    return generation_prompt(prompt, appearance, supplied_audio=False, native=True)
+
+
+def preview_reference_prompt(template, guide, pictured, audio, shot_text):
+    """Assemble an unsaved editor draft with the same formatter used for H3 conditioning."""
+    validate_template(template)
+    if guide not in ("video", "outlines", "control") or type(pictured) is not bool or type(audio) is not bool:
+        raise ValueError("Choose valid guide, target picture and conditioning audio options for the preview.")
+    if not isinstance(shot_text, str) or len(shot_text) > 8192 or "\0" in shot_text:
+        raise ValueError("Use up to 8192 characters of plain text for the shot preview.")
+    # Each shot can repeat a visual instruction and an audio instruction from the draft.
+    actions = template["detailed_description"]
+    longest_action = max(map(len, actions.values())) + (len(actions["audio"]) if audio else 0)
+    if len(_REFERENCE_SHOT.findall(shot_text)) * longest_action > 2 * 1024 * 1024:
+        raise ValueError("The expanded preview is too large. Shorten the shot instructions or preview fewer shots.")
+    shot = generation_prompt(shot_text, "", supplied_audio=False, native=True)
+    return {"prompt": reference_motion_prompt(shot, pictured=pictured, outlines=guide == "outlines",
+                                              video_reference=guide != "control", audio_reference=audio,
+                                              template=template)}
 
 
 def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_audio, continuations=(), compact_shots=()):

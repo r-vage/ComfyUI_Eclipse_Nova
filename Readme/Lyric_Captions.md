@@ -85,7 +85,7 @@ individual frame timestamps and embedded audio, including on variable-frame-rate
 `audio` to supply a soundtrack for a frame timeline or replace the video audio.
 Its `srt` output follows the finished clip’s clock.
 
-For a video without lyrics in **Unified Video Timeline Nova.5**, leave
+For a video without lyrics in **MiniMaxH3 Unified Timeline VFLIRT2VA N.6**, leave
 **Review lyrics on black**, **Final lyric overlay** and **Use exported review JSON**
 off in **START HERE**. Video Loop Start accepts a blank review. On Resume or
 Update, a blank input keeps any review already stored with the run.

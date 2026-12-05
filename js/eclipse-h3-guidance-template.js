@@ -15,39 +15,132 @@ const sections = {
     control_guidance: ['ControlNet without audio guidance', { picture: 'Target picture instructions' }],
 };
 
-export function openH3TemplateEditor() {
+function labeledField(label, input) {
+    const field = element('label', 'en-panel-field');
+    input.setAttribute('aria-label', label);
+    field.append(element('span', '', label), input);
+    return field;
+}
+
+function hasPreparedVideo(node) {
+    const slot = node.findInputSlot?.('prepared_video');
+    const link = slot >= 0 && node.getInputLink(slot);
+    if (!link) return false;
+    const source = node.graph.getNodeById(link.origin_id);
+    if (!source || source.mode === 2) return false;
+    // Both timeline workflows keep this optional Get First wired when the preprocessor is muted.
+    if (source.type === 'GetFirstNode [Eclipse Nova]') {
+        return Boolean(source.resolveVirtualOutput(link.origin_slot) || source.getInputLink(link.origin_slot));
+    }
+    return true;
+}
+
+function createPromptPreview(node, getDraft) {
+    const pane = element('div', 'en-h3-template-pane');
+    const options = element('details', 'en-h3-preview-inputs');
+    const summary = element('summary');
+    const guide = element('select');
+    guide.add(new Option('Built-in motion outlines', 'outlines'));
+    guide.add(new Option('Reference footage or prepared video', 'video'));
+    guide.add(new Option('ControlNet', 'control'));
+    const widget = name => node.widgets?.find(item => item.name === name)?.value;
+    const mode = widget('guide') ?? 'Automatic';
+    if (mode === 'Automatic' || mode === 'Motion outlines') guide.value = hasPreparedVideo(node) ? 'video' : 'outlines';
+    else guide.value = mode === 'Reference footage' ? 'video' : 'control';
+    const references = element('div', 'en-h3-preview-references');
+    function checkbox(label, checked) {
+        const field = element('label'), input = element('input');
+        input.type = 'checkbox';
+        input.checked = checked;
+        field.append(input, document.createTextNode(label));
+        references.append(field);
+        return input;
+    }
+    const picture = checkbox('Target picture', true);
+    const audio = checkbox('Conditioning audio', widget('audio_mode') === 'Guide with conditioning track');
+    const shots = element('textarea');
+    shots.rows = 3;
+    shots.maxLength = 8192;
+    shots.placeholder = 'Paste shot directions and timings from the planner.';
+    options.append(summary, labeledField('Preview guide', guide), references, labeledField('Planned shot text (optional)', shots));
+    const output = element('textarea', 'en-h3-prompt-preview');
+    output.readOnly = true;
+    output.setAttribute('aria-label', 'Full prompt preview');
+    pane.append(element('strong', '', 'Full prompt preview'), options, output);
+    let timer, pending;
+    function cancel() {
+        clearTimeout(timer);
+        pending?.abort();
+    }
+    function update() {
+        cancel();
+        const parts = [guide.selectedOptions[0].text];
+        if (picture.checked) parts.push('picture');
+        if (audio.checked) parts.push('audio');
+        summary.textContent = ['Preview inputs', ...parts].join(' · ');
+        if (!getDraft()) return;
+        output.setAttribute('aria-busy', 'true');
+        const request = new AbortController();
+        pending = request;
+        timer = setTimeout(async () => {
+            try {
+                const response = await api.fetchApi(`${route}/preview`, { method: 'POST', signal: request.signal,
+                    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ template: getDraft(),
+                        guide: guide.value, pictured: picture.checked, audio: audio.checked, shot_text: shots.value }) });
+                const result = await response.json();
+                if (!response.ok) throw Error(result.error || 'Could not preview the prompt.');
+                if (request.signal.aborted) return;
+                output.value = result.prompt;
+                output.placeholder = 'The assembled prompt is empty for these inputs.';
+            } catch (error) {
+                if (request.signal.aborted) return;
+                output.value = '';
+                output.placeholder = error.message;
+            } finally {
+                if (!request.signal.aborted) output.setAttribute('aria-busy', 'false');
+            }
+        }, 150);
+    }
+    options.oninput = update;
+    update();
+    return { pane, update, cancel };
+}
+
+export function openH3TemplateEditor(node = {}) {
     ensurePanelStyle();
     const dialog = element('dialog', 'en-panel en-prompt-dialog en-h3-template-dialog');
     const title = 'H3 video-to-video prompt template';
     dialog.setAttribute('aria-label', title);
     const content = element('div', 'en-panel-content');
-    const note = element('div', 'en-panel-note', 'Saving applies these instructions to new H3 video-to-video runs. The planner supplies the shot text and timings.');
+    const note = element('div', 'en-panel-note', 'Save applies these instructions to new H3 video-to-video runs. The preview uses the selected inputs and any shot text you enter.');
     const selector = element('select');
     for (const [key, [label]] of Object.entries(sections)) selector.add(new Option(label, key));
     selector.value = 'summary';
-    const section = element('label', 'en-panel-field');
-    section.append(element('span', '', 'Prompt section'), selector);
     const fields = element('div', 'en-h3-template-fields');
+    const editor = element('div', 'en-h3-template-pane');
+    editor.append(labeledField('Prompt section', selector), fields);
     const status = element('div', 'en-panel-note');
     status.setAttribute('role', 'status');
     const actions = element('div', 'en-prompt-actions');
     const events = new AbortController();
     let draft, defaults, revision, busy = false;
+    const preview = createPromptPreview(node, () => draft);
+    const columns = element('div', 'en-h3-template-columns');
+    columns.append(editor, preview.pane);
 
     function renderFields() {
         fields.replaceChildren();
         const key = selector.value;
         for (const [name, label] of Object.entries(sections[key][1])) {
-            const field = element('label', 'en-panel-field');
             const input = element('textarea');
             input.rows = 3;
             input.value = draft[key][name];
             input.oninput = () => {
                 draft[key][name] = input.value;
                 status.textContent = 'Unsaved changes';
+                preview.update();
             };
-            field.append(element('span', '', label), input);
-            fields.append(field);
+            fields.append(labeledField(label, input));
         }
     }
 
@@ -69,6 +162,7 @@ export function openH3TemplateEditor() {
             } else {
                 draft = file.template; defaults = file.defaults; revision = file.revision;
                 renderFields();
+                preview.update();
                 status.textContent = '';
             }
         } catch (error) {
@@ -85,14 +179,15 @@ export function openH3TemplateEditor() {
     const reset = button('Restore default', 'Restore default in this draft', () => {
         draft = structuredClone(defaults);
         renderFields();
+        preview.update();
         status.textContent = 'Default restored in the editor. Save to apply.';
     });
     const save = button('Save', 'Save template', () => request(true));
     selector.onchange = renderFields;
     actions.append(reload, reset, button('Cancel', 'Cancel editing', () => dialog.close()), save);
-    content.append(element('strong', '', title), note, section, fields, status, actions);
+    content.append(element('strong', '', title), note, columns, status, actions);
     dialog.append(content);
-    dialog.onclose = () => { events.abort(); dialog.remove(); };
+    dialog.onclose = () => { events.abort(); preview.cancel(); dialog.remove(); };
     dialog.onpointerdown = event => event.stopPropagation();
     dialog.onkeydown = event => {
         event.stopPropagation();

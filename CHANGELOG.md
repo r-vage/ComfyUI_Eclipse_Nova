@@ -1,5 +1,55 @@
 # Changelog
 
+## 2026-12-05
+
+### Version: 1.1.1
+
+- **Feat (New)**
+  - Eclipse KSampler (Kargim Classic) brings back the native sampler widgets and three moon seed buttons alongside the panel sampler. It preserves wired inputs, records the sampled seed in image metadata and keeps VAE transparency in tiled and regular decoding.
+  - Video Timeline Writer Inputs routes each assigned target still once for video-to-video and passes per-shot inputs for scene writing. Choose the task on Smart LM Loader. Video Timeline Generation Prompts adds each target description to its matching shots alongside the original direction and audio instructions.
+  - BiRefNet Background Removal extracts the foreground from images and videos, automatically aligns inference to the source dimensions, and reuses or downloads the original model weights. The Frames per batch slider accepts 1–64 frames and defaults to 1. Choose a solid background color for motion guidance or retain transparency. Video keeps its frame timing and audio.
+- **Feat**
+  - Video Source Guidance shows the complete H3 prompt beside the template editor as you type. Preview different guide, picture and audio inputs and include planned shot text and timings.
+  - The default H3 video-to-video instructions assign appearance and setting to the target picture. They ask H3 to hold the pose reached in the guide throughout a pause and keep guide marks out of the finished scene.
+- **Fix**
+  - Fix DataCloneError when Seed or Dual Seed queues a workflow with reactive extension metadata (#2). Reopening the submitted workflow restores the exact seed used for the run.
+  - Video Source Guidance can continue from clips saved to disk on ComfyUI 0.47 with PyAV 17.0. Saved and resumed clips keep their picture timing and audio.
+- **Docs**
+  - Describe both Kargim samplers and how to reload the Seed queue fix.
+- **Changed files**
+  - .defaults/prompts/h3_video_source.json.example
+  - Readme/Sampler.md
+  - Readme/Seed.md
+  - core/birefnet_model.py
+  - core/birefnet_weights.py
+  - core/h3_guidance_template.py
+  - core/minimax_h3_prompts.py
+  - core/sampler_execution.py
+  - core/server_endpoints.py
+  - core/video_clip_append.py
+  - core/video_resume.py
+  - core/video_run.py
+  - core/video_stream.py
+  - core/video_timeline.py
+  - core/video_timing.py
+  - js/eclipse-birefnet.js
+  - js/eclipse-dual-seed-queue.js
+  - js/eclipse-h3-guidance-template.js
+  - js/eclipse-kargim-classic-queue.js
+  - js/eclipse-kargim-classic.js
+  - js/eclipse-panel.css
+  - js/eclipse-seed-queue.js
+  - js/eclipse-seed-utils.js
+  - js/eclipse-video-source-guidance.js
+  - licenses/ComfyUI_BiRefNet_ll-MIT.txt
+  - py/RvImage_AlignSize.py
+  - py/RvImage_BiRefNetBackgroundRemoval.py
+  - py/RvSampler_KSamplerKargimClassic.py
+  - py/RvVideo_Timeline.py
+  - py/RvVideo_TimelineWriterInputs.py
+  - pyproject.toml
+  - requirements.txt
+
 ## 2026-12-03
 
 ### Version: 1.1.0

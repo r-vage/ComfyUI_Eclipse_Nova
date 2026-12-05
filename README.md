@@ -10,7 +10,7 @@ previews in **classic canvas and Nodes 2.0**.
 Eclipse workflows need their nodes replaced explicitly; Nova does not include
 legacy aliases or workflow migration tools.
 
-[![ComfyUI](https://img.shields.io/badge/tested-ComfyUI%200.46.0-orange)](https://github.com/comfyanonymous/ComfyUI)
+[![ComfyUI](https://img.shields.io/badge/tested-ComfyUI%200.47.0-orange)](https://github.com/comfyanonymous/ComfyUI)
 [![Platform](https://img.shields.io/badge/tested-Linux%20Mint%2022.3-blue)](https://linuxmint.com/)
 [![GPU](https://img.shields.io/badge/tested-RTX%204070%20Ti%20SUPER%20(SM89)-76b900)](https://www.nvidia.com/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green)](LICENSE)
@@ -35,7 +35,7 @@ The screenshots show the Amber theme; Neutral is the default.
 | Images | [Loaders](Readme/Image_Loaders.md), [Resize](Readme/Image_Resize.md), [Adjustments](Readme/Image_Adjustments.md), [Text/Image FX](Readme/Image_FX.md), [Selection and comparison](Readme/Image_Review.md) |
 | Saving and metadata | [Save Images](Readme/Save_Images.md), [Save Video](Readme/Save_Video_Data.md), [Read Prompt Files](Readme/ReadPromptFiles.md), [Save Prompt](Readme/Save_Prompt.md) |
 | Audio and video | [Load Audio](Readme/Load_Audio.md), [Recorder](Readme/System_Audio_Recorder.md), [Load/Preview Video](Readme/Load_Video.md), [Scene and motion analysis](Readme/Scene_Analysis.md), [Upscale Video](Readme/Upscale_Video.md), [Lyric Captions](Readme/Lyric_Captions.md) |
-| Character and timeline workflows | [Character references](Readme/Character_Reference_Nodes.md), [Shot Planner](Readme/Character_Shot_Planner.md), [Unified video timeline](Readme/Video_Timeline.md), [MiniMax audio planning](Readme/MiniMax_H3_Audio_Planner.md), [MiniMax native clips](Readme/MiniMax_H3_Clips.md), [Frame timelines](Readme/Frame_Timeline.md) |
+| Character and timeline workflows | [Character references](Readme/Character_Reference_Nodes.md), [Shot Planner](Readme/Character_Shot_Planner.md), [MiniMaxH3 VFLIRT2VA timelines](Readme/Video_Timeline.md), [MiniMax audio planning](Readme/MiniMax_H3_Audio_Planner.md), [MiniMax native clips](Readme/MiniMax_H3_Clips.md), [Frame timelines](Readme/Frame_Timeline.md) |
 | Routing and review | [Set/Get and Bridge](Readme/Set_Get_Bridge.md), [Get First / Get All Active](Readme/GetFirst_GetAllActive.md), [Previews and Stop](Readme/DOM_Previews.md), [Prompt Review](Readme/Prompt_Review.md), [Utilities](Readme/Utility_Nodes.md) |
 
 **Reference-video analysis** measures scene boundaries on CPU, limits cut frequency
