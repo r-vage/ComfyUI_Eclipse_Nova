@@ -76,6 +76,7 @@ CYCLE = "Cycle at scene cuts"
 EQUAL_TIME = "Equal time at scene cuts"
 IMAGE_ASSIGNMENTS = (PER_SOURCE, IN_ORDER, CYCLE, EQUAL_TIME)
 SHOT_MODES = ("Separate at cuts", "Group timed shots")
+WRITER_MODES = ("Model default", "Add target appearance")
 AUTO_SHOT_TIMINGS = ("Even spacing", "Activity resumes", "Silence starts")
 DEFAULT_GAP_SEARCH_SECONDS = 1.5
 MIN_GROUP_SECONDS = 0.05  # Smallest hundredth of a second that can contain one 24 FPS frame.
@@ -109,6 +110,7 @@ class VideoTimeline:
     global_prompt: str
     shot_groups: tuple[ShotGroup, ...] = ()
     source_video: object = None
+    writer_mode: str = WRITER_MODES[0]
 
     @property
     def description_scenes(self):
@@ -117,20 +119,34 @@ class VideoTimeline:
         return self.scenes
 
     @property
+    def uses_appearance_writer(self):
+        return is_guided(self.plan) or self.writer_mode == WRITER_MODES[1]
+
+    @property
+    def target_image_slots(self):
+        # Lip-sync and InfiniteTalk store one render image per scene. Native and
+        # guided plans store the input pictures in their original order.
+        per_scene = isinstance(self.plan, dict) and self.plan.get("kind") in FRAME_PLAN_MODELS
+        slots = {}
+        for i, scene in enumerate(self.scenes):
+            if scene.image is not None:
+                slots.setdefault(scene.image, i if per_scene else scene.image)
+        return slots
+
+    @property
     def target_image_indices(self):
-        # A guided render group has one target picture, including across its technical continuations.
-        return tuple(dict.fromkeys(scene.image for scene in self.scenes if scene.image is not None))
+        return tuple(self.target_image_slots)
 
     def generation_prompts(self, descriptions=None, *, sound_description="", writer_results=None):
         shots = self.description_scenes
         appearances = {}
         if writer_results is not None:
-            if is_guided(self.plan):
+            if self.uses_appearance_writer:
                 targets = self.target_image_indices
                 if len(writer_results) != len(targets) or any(not isinstance(text, str) or not text.strip() for text in writer_results):
                     raise ValueError(f"Supply one nonempty appearance description per assigned target picture ({len(targets)} expected). "
                                      "In Smart LM choose Frames, Together off and a vision-capable model.")
-                appearances = dict(zip(targets, writer_results, strict=True))
+                appearances = {index: " ".join(text.split()) for index, text in zip(targets, writer_results, strict=True)}
             elif descriptions is None:
                 descriptions = writer_results
         directions = [s.direction for s in shots] if descriptions is None else descriptions
@@ -153,6 +169,9 @@ class VideoTimeline:
         # A text-only writer has no local scene evidence when only global direction was supplied.
         directions = ["" if user_direction and s.image is None and not s.direction.strip() else text
                       for s, text in zip(shots, directions, strict=True)]
+        # Guided renders bind appearance to their reference definitions below. Other
+        # families share it after the global direction, ahead of the timed actions.
+        shot_appearances = {} if is_guided(self.plan) else appearances
         if self.shot_groups:
             metadata = self.plan.source_metadata if isinstance(self.plan, H3ClipPlan) else self.plan.get("source_metadata", {})
             continuous = {row["frame"] for row in metadata.get("scene_transitions", ()) if row["continue"]}
@@ -166,11 +185,13 @@ class VideoTimeline:
                              for shot, text in zip(group.shots, texts, strict=True)]
                 prompts.append(timed_shot_prompt(
                     texts, [s.start - group.render_start for s in group.shots], global_prompt,
-                    supplied_audio=supplied_audio, continuations=[s.start in continuous for s in group.shots]))
+                    supplied_audio=supplied_audio, continuations=[s.start in continuous for s in group.shots],
+                    appearance=shot_appearances.get(group.shots[0].image, "")))
                 offset += len(group.shots)
         else:
-            prompts = [generation_prompt(text, global_prompt, supplied_audio=supplied_audio, native=h3_visual)
-                       for text in directions]
+            prompts = [generation_prompt(text, global_prompt, supplied_audio=supplied_audio, native=h3_visual,
+                                         appearance=shot_appearances.get(shot.image, ""))
+                       for shot, text in zip(shots, directions, strict=True)]
         if family == H3_VIDEO:
             settings = self.plan["settings"]
             outlines = settings["guide"] == MOTION_OUTLINES and not settings.get("prepared_guide")
@@ -178,7 +199,7 @@ class VideoTimeline:
                                                video_reference=footage, audio_reference=audio_reference,
                                                template=settings.get("prompt_template"))
                        for prompt, scene in zip(prompts, self.scenes, strict=True)]
-        if appearances:
+        if appearances and is_guided(self.plan):
             prompts = [add_picture_appearance(prompt, appearances[scene.image]) if scene.image in appearances else prompt
                        for prompt, scene in zip(prompts, self.scenes, strict=True)]
         return [apply_native_sound(prompt, audio) for prompt in prompts] if audio else prompts
@@ -674,13 +695,15 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
                   opening_warmup=0., warmup=0., skip_tail_frames=0, image_assignment=PER_SOURCE,
                   shot_mode=SHOT_MODES[0], transitions=None, max_group_seconds=MAX_GROUP_SECONDS,
                   automatic_shot_timing=AUTO_SHOT_TIMINGS[0], quiet_search_seconds=DEFAULT_GAP_SEARCH_SECONDS,
-                  activity_audio=None, source_guidance=None):
+                  activity_audio=None, source_guidance=None, writer_mode=WRITER_MODES[0]):
     if model not in TIMELINE_MODELS or guidance not in GUIDES:
         raise ValueError("Unknown video model or guidance mode.")
     if image_assignment not in IMAGE_ASSIGNMENTS:
         raise ValueError("Unknown timeline image assignment.")
     if shot_mode not in SHOT_MODES:
         raise ValueError("Choose a timeline shot mode.")
+    if writer_mode not in WRITER_MODES:
+        raise ValueError("Choose a scene writer mode.")
     if automatic_shot_timing not in AUTO_SHOT_TIMINGS:
         raise ValueError("Choose an automatic shot timing mode.")
     selected_model = model
@@ -888,6 +911,6 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
         plan["source_metadata"] = metadata
     if model == MODELS[1] and sound is not None:
         plan["sample_count"] = sound["waveform"].shape[-1]
-    timeline = VideoTimeline(plan, scenes, selected, sound, guide, report, global_prompt, shot_groups)
+    timeline = VideoTimeline(plan, scenes, selected, sound, guide, report, global_prompt, shot_groups, writer_mode=writer_mode)
     initial = timeline.generation_prompts() if shot_groups or model == MODELS[0] else [scene.prompt for scene in scenes]
     return timeline.reviewed(initial)

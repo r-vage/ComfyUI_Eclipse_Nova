@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-11
+
+### Version: 1.1.3
+
+- **Feat**
+  - Image Filter Adjustments Advanced uses 1.00 for the grain intensity previously set with 0.02. Grain strength adjusts in steps of 0.01, and existing workflows retain their intensity.
+- **Fix**
+  - Video Timeline Planner’s **Add target appearance** option keeps each shot’s motion, gestures and cut timing when the optional writer describes a still. H3 lip-sync, Native H3 and WAN InfiniteTalk reuse each assigned picture’s description across its shots.
+- **Changed files**
+  - core/minimax_h3_prompts.py
+  - core/video_timeline.py
+  - js/eclipse-adjustments-form.js
+  - py/RvVideo_Timeline.py
+  - py/RvVideo_TimelineWriterInputs.py
+  - pyproject.toml
+
 ## 2026-12-06
 
 ### Version: 1.1.2

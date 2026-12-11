@@ -132,7 +132,7 @@ def _visual_prompt(visual, direction, *, native, supplied_audio):
     return " ".join(part for part in (header, shot, _append_instruction(direction, action)) if part)
 
 
-def generation_prompt(scene, global_prompt, *, supplied_audio, native=False):
+def generation_prompt(scene, global_prompt, *, supplied_audio, native=False, appearance=""):
     """Assemble the editable prompt after scene observation and optional rewriting."""
     direction = global_prompt.strip()
     visual, audio_fields = _split_audio_sections(scene)
@@ -141,7 +141,7 @@ def generation_prompt(scene, global_prompt, *, supplied_audio, native=False):
     repeated = _direction_pattern(direction)
     if repeated:
         visual = repeated.sub("", visual)
-    visual = _visual_prompt(visual, direction, native=native, supplied_audio=supplied_audio)
+    visual = _visual_prompt(visual, _append_instruction(direction, appearance), native=native, supplied_audio=supplied_audio)
     if not supplied_audio:
         suffix = scene[visual_end:]
         if audio_fields and not visual_end and visual:
@@ -180,10 +180,10 @@ def preview_reference_prompt(template, guide, pictured, audio, shot_text):
                                               template=template)}
 
 
-def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_audio, continuations=(), compact_shots=()):
+def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_audio, continuations=(), compact_shots=(), appearance=""):
     """Compile scene descriptions on the local 24 FPS render clock."""
     if len(descriptions) == 1 and not supplied_audio:
-        return generation_prompt(descriptions[0], global_prompt, supplied_audio=False, native=True)
+        return generation_prompt(descriptions[0], global_prompt, supplied_audio=False, native=True, appearance=appearance)
     direction = global_prompt.strip()
     repeated_direction = _direction_pattern(direction)
     shots = []
@@ -240,7 +240,7 @@ def timed_shot_prompt(descriptions, frame_offsets, global_prompt, *, supplied_au
                 entries.append(value)
     body = " ".join(part for part in (header, "\n".join(shots)) if part)
     visual = "\n\n".join(part for part in (preamble, body) if part)
-    sections = [_visual_prompt(visual, direction, native=not supplied_audio, supplied_audio=supplied_audio)]
+    sections = [_visual_prompt(visual, _append_instruction(direction, appearance), native=not supplied_audio, supplied_audio=supplied_audio)]
     if supplied_audio:
         audio["overall_soundscape"] = []
     for label in _AUDIO_ORDER:

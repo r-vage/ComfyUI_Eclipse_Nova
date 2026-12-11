@@ -2,6 +2,14 @@
 import { element, button, SearchMenu } from './eclipse-panel-controls.js';
 import { TITLES } from './eclipse-adjustments-state.js';
 
+// Saved workflows and API prompts store grain as a noise amplitude. The panel
+// shows 1.0 at amplitude 0.02 and lets the user adjust it in hundredths.
+const GRAIN_DISPLAY_SCALE = 50;
+function displayNumber(value, scale) {
+    if (value == null) return '';
+    return scale === 1 ? value : Number((value * scale).toPrecision(15));
+}
+
 export class AdjustmentsForm {
     constructor(controller) { this.controller = controller; this.menu = new SearchMenu(); }
     get state() { return this.controller.state; }
@@ -108,7 +116,7 @@ export class AdjustmentsForm {
             this.numbers(parent, key, ['center_x', 'center_y']);
             const grid = element('div', 'en-panel-grid en-panel-numbers'); parent.append(grid);
             for (const name of ['grain', 'grain_size', 'grain_color']) this.field(grid, key, name);
-            this.note(parent, 'Grain is added last and changes on each run when enabled. Alpha is preserved.');
+            this.note(parent, 'For fine monochrome grain, start with strength 1.0, size 1 and color 0. Strength 0 turns grain off. The grain pattern changes on each run and preserves alpha.');
         } else {
             this.numbers(parent, key, Object.keys(this.state.spec.groups[key]));
             if (key === 'color') this.note(parent, 'Brightness → multiplicative contrast → saturation → temperature/tint → hue.');
@@ -141,11 +149,12 @@ export class AdjustmentsForm {
             control.dataset.field = path; control.disabled = disabled; return;
         }
         const label = element('label', 'en-panel-field'), input = element('input');
-        input.type = 'number'; input.required = true; input.value = value ?? ''; input.dataset.field = path; input.disabled = disabled;
+        const scale = path === 'finish.grain' ? GRAIN_DISPLAY_SCALE : 1;
+        input.type = 'number'; input.required = true; input.value = displayNumber(value, scale); input.dataset.field = path; input.disabled = disabled;
         label.title = input.title = field.tooltip ?? field.label;
         input.setAttribute('aria-description', input.title);
-        for (const name of ['min', 'max', 'step']) input[name] = field[name];
-        input.oninput = () => this.edit(state => { state.config[group][key] = input.value === '' ? null : Number(input.value); }, false);
+        input.min = field.min * scale; input.max = field.max * scale; input.step = field.step;
+        input.oninput = () => this.edit(state => { state.config[group][key] = input.value === '' ? null : Number(input.value) / scale; }, false);
         label.append(element('span', '', field.label), input); parent.append(label);
     }
     summary(key) {
@@ -155,7 +164,7 @@ export class AdjustmentsForm {
         if (key === 'color_match') return `${value.method} · ${value.strength}`;
         if (key === 'sharpen') return `${value.amount} · blend ${value.blend}`;
         if (key === 'grade') return [value.lut && value.strength > 0 ? value.lut : '', value.solarize ? `Solarize ${value.solarize}` : ''].filter(Boolean).join(' · ') || 'Off';
-        if (key === 'finish') return [value.vignette ? `Vignette ${value.vignette}` : '', value.aberration ? `CA ${value.aberration}` : '', value.grain ? `Grain ${value.grain}` : ''].filter(Boolean).join(' · ') || 'Off';
+        if (key === 'finish') return [value.vignette ? `Vignette ${value.vignette}` : '', value.aberration ? `CA ${value.aberration}` : '', value.grain ? `Grain ${displayNumber(value.grain, GRAIN_DISPLAY_SCALE)}` : ''].filter(Boolean).join(' · ') || 'Off';
         const changed = Object.entries(value).filter(([name, current]) => current !== this.state.spec.groups[key][name].default).length;
         return key === 'detail' && this.config.processing.detail_enhance ? `${changed + 1} active` : changed ? `${changed} adjusted` : 'Neutral';
     }

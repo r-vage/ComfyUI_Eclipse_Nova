@@ -3,7 +3,6 @@ from comfy_api.latest import io
 
 from ..core import CATEGORY
 from ..core.image_helpers import flatten_images, unwrap_value
-from ..core.video_source_guidance import is_guided
 from ..core.video_timeline import TIMELINE_TYPE
 
 
@@ -19,14 +18,14 @@ class RvVideo_TimelineWriterInputs(io.ComfyNode):
                 io.String.Input("description_prompts", optional=True, force_input=True),
             ],
             outputs=[io.Image.Output("images", is_output_list=True), io.String.Output("user_prompt", is_output_list=True)],
-            description="Route each assigned target picture once for video-to-video, or a picture and local direction per planned shot for scene writing. Choose the task and enter optional guidance on Smart LM Loader.",
+            description="Add target appearance sends each assigned still once to the Appearance Description task. Full scene writing sends a picture and local direction per shot. Choose Scene writer output on Video Timeline Planner and the matching task on Smart LM Loader.",
         )
 
     @classmethod
     def execute(cls, timeline, scene_images=None, description_prompts=None):
         timeline = unwrap_value(timeline)
-        if is_guided(timeline.plan):
-            pictures = [timeline.images[index] for index in timeline.target_image_indices]
+        if timeline.uses_appearance_writer:
+            pictures = [timeline.images[slot] for slot in timeline.target_image_slots.values()]
             # An empty list leaves the loader's own Prompt field available for every picture.
             return io.NodeOutput(pictures, [])
         return io.NodeOutput(flatten_images(scene_images), description_prompts or [])

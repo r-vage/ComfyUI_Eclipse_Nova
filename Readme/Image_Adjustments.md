@@ -58,6 +58,18 @@ The separate **Detail filter** button is inside the section and enables the extr
 PIL DETAIL operation without disabling the other controls. Existing workflows
 with active detail settings keep those settings and show the section automatically.
 
+## Film grain
+
+For fine monochrome grain, open **Lens & grain** and start with **Grain strength
+1.00**, **Grain size 1** and **Grain color 0**. Lower strength to **0.50** or
+**0.11** for a lighter texture. Increase strength above **1.00** for more visible
+grain. Increase size only if you want larger grains.
+
+The strength control runs from **0** (off by default) to **50** in steps of
+**0.01**. Existing workflows keep their grain intensity. An older strength of
+**0.02** appears as **1.00**, and **0.20** appears as **10.00**. In API prompt
+JSON, `finish.grain` uses the original 0–1 scale.
+
 ## Smart sharpen
 
 Smart sharpen mixes two versions of the image: the original with a fixed **3×3

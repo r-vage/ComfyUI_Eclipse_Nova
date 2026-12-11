@@ -15,7 +15,6 @@ from ..core.video_source_guidance import (
     GUIDED_MODELS,
     H3_VIDEO,
     MODEL_AUDIO,
-    is_guided,
 )
 from ..core.video_timeline import (
     AUTO_SHOT_TIMINGS,
@@ -31,6 +30,7 @@ from ..core.video_timeline import (
     SHOT_MODES,
     TIMELINE_MODELS,
     TIMELINE_TYPE,
+    WRITER_MODES,
     model_path,
     plan_timeline,
 )
@@ -121,7 +121,9 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
                     io.Audio.Input("activity_audio", display_name="Activity audio", optional=True, lazy=True,
                                    tooltip="Optional timing guide, such as isolated vocals aligned to the same excerpt. Used only for automatic quiet-gap timing. With this disconnected, lip-sync uses Conditioning track and Native H3 uses Final soundtrack or Duration track."),
                     io.Custom(GUIDANCE_TYPE).Input("source_guidance", optional=True, lazy=True,
-                        tooltip="Video-to-video guide type, part duration and control adapters. Connect Video Source Guidance or use automatic defaults.")],
+                        tooltip="Video-to-video guide type, part duration and control adapters. Connect Video Source Guidance or use automatic defaults."),
+                    io.Combo.Input("writer_mode", display_name="Scene writer output", optional=True, options=list(WRITER_MODES), default=WRITER_MODES[0],
+                                   tooltip="Add target appearance pairs each still's appearance with the motion and cuts already planned. Use Appearance Description in Smart LM. Model default writes complete shots for Native H3, H3 lip-sync and WAN InfiniteTalk. Video-to-video always adds target appearance.")],
             outputs=[io.Custom(TIMELINE_TYPE).Output("timeline"), io.String.Output("scene_prompts", is_output_list=True,
                          tooltip="Initial generation text per scene or H3 shot group, in review order."),
                      io.Image.Output("scene_images", is_output_list=True, tooltip="One assigned image per original shot, paired with description_prompts."), io.String.Output("report"),
@@ -209,7 +211,7 @@ class RvVideo_TimelineGenerationPrompts(io.ComfyNode):
                 io.String.Input("sound_description", optional=True, force_input=True,
                                 tooltip="Native H3 and H3 video to video. Enter ambient sound as plain text, or use overall_soundscape: and non_diegetic_music: on separate lines. Each filled section overrides the corresponding scene audio after the visuals."),
                 io.String.Input("writer_results", optional=True, force_input=True, lazy=True,
-                                tooltip="From Video Timeline Writer Inputs via Smart LM. Video-to-video adds one appearance per assigned target picture to the existing direction. Other modes use one written scene per shot."),
+                                tooltip="From Video Timeline Writer Inputs via Smart LM. With Add target appearance or video-to-video, each picture description accompanies its planned shots. A full scene writer supplies one replacement per shot."),
             ],
             outputs=[io.String.Output("prompts", is_output_list=True)],
             description="Place the global direction before the scene action. Native H3 preserves the writer's visual heading and shot cue when present. A plain single shot stays in prose. Soundscape and music follow the visuals. Grouped H3 lip-sync condenses long generated motion descriptions and cues vocal articulation in each performance shot. Its soundscape is N/A.")
@@ -221,7 +223,7 @@ class RvVideo_TimelineGenerationPrompts(io.ComfyNode):
         if not missing_input(pending) or isinstance(pending, list):
             return []
         draft = unwrap_value(timeline)
-        if is_guided(draft.plan):
+        if draft.uses_appearance_writer:
             if not draft.target_image_indices:
                 return []
         elif _optional_prompts(descriptions) is not None:
