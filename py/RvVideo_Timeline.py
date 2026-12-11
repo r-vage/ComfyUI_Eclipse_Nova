@@ -26,7 +26,8 @@ from ..core.video_timeline import (
     MAX_GROUP_SECONDS,
     MIN_GROUP_SECONDS,
     MODEL_BRANCH,
-    MODELS,
+    NATIVE_MODES,
+    NATIVE_SOURCE_AUDIO,
     SHOT_MODES,
     TIMELINE_MODELS,
     TIMELINE_TYPE,
@@ -99,7 +100,7 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
                     io.String.Input("cut_times", default="", tooltip="Comma-separated cut times in source seconds when using video, otherwise in output seconds."),
                     io.Video.Input("reference_video", optional=True), io.Image.Input("images", optional=True),
                     io.Audio.Input("timing_audio", optional=True, lazy=True, tooltip="Duration for Audio track length. Native H3 can also use this track for automatic quiet-gap timing when there is no final soundtrack."),
-                    io.Audio.Input("conditioning_audio", optional=True, lazy=True, tooltip="Guide for lip-sync and source-guided H3/LTX when Guide with conditioning track is selected. Short recordings are padded with silence."),
+                    io.Audio.Input("conditioning_audio", optional=True, lazy=True, tooltip="Native H3 with source audio locks this recording to each part. An empty track lets H3 generate audio. Lip-sync and source-guided H3/LTX also use this input for audio guidance."),
                     io.Audio.Input("soundtrack", optional=True, lazy=True, tooltip="Final recording. A short excerpt repeats to fit. Generate model audio in Video Source Guidance uses the H3/LTX model's own sound."),
                     io.String.Input("analysis_opening", optional=True, force_input=True,
                                     tooltip="Separate first direction from Scene Analysis to H3. A Wildcard Processor list already begins at scene 1."),
@@ -150,7 +151,7 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
                 and not isinstance(source_guidance, list)):
             # Its audio mode determines which upstream recordings are actually required.
             return ["source_guidance"]
-        native = family == MODELS[0] or family in GUIDED_MODELS
+        native = family in NATIVE_MODES or family in GUIDED_MODELS
         audio_mode = (unwrap_value(source_guidance).get("audio_mode")
                       if family in AUDIO_MODELS and not missing_input(source_guidance) else None)
         gap_timing = (unwrap_value(automatic_shot_timing, AUTO_SHOT_TIMINGS[0]) != AUTO_SHOT_TIMINGS[0]
@@ -168,9 +169,11 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
             requested.append("activity_audio")
         use_timing_track = (gap_timing and native and not pending_stem and not pending_soundtrack
                             and missing_input(activity_audio) and missing_input(soundtrack))
-        if missing_input(timing_audio) and (unwrap_value(duration_source) == DURATIONS[1] or use_timing_track):
+        if (missing_input(timing_audio) and not isinstance(timing_audio, list)
+                and (unwrap_value(duration_source) == DURATIONS[1] or use_timing_track)):
             requested.append("timing_audio")
-        if (not native or audio_mode == GUIDE_AUDIO) and missing_input(conditioning_audio):
+        if ((not native or audio_mode == GUIDE_AUDIO or family == NATIVE_SOURCE_AUDIO)
+                and missing_input(conditioning_audio) and not isinstance(conditioning_audio, list)):
             requested.append("conditioning_audio")
         return [name for name in requested if name in connected]
 
@@ -183,7 +186,7 @@ class RvVideo_TimelinePlanner(io.ComfyNode):
         plan = timeline.plan
         family = model_path(plan)
         frames = flatten_images(images)
-        total, fps = (plan.total_frames, 24) if family == MODELS[0] else (plan["total_frames"], plan["fps"])
+        total, fps = (plan.total_frames, 24) if family in NATIVE_MODES else (plan["total_frames"], plan["fps"])
         # A blank request activates SmartLLM's original-story mode. When the user
         # supplied only global direction, ask for composition without exposing it.
         composition = "Describe only the starting composition supported by the available reference."
@@ -281,7 +284,7 @@ class RvVideo_TimelineNativeConditioning(io.ComfyNode):
                     io.Clip.Input("clip"), io.Vae.Input("vae"), io.Int.Input("width", force_input=True),
                     io.Int.Input("height", force_input=True), io.Image.Input("images", optional=True),
                     io.Video.Input("previous", optional=True, tooltip="The retained parts supply motion and generated sound for a continued shot."),
-                    io.Vae.Input("audio_vae", optional=True, tooltip="Use the native H3 audio VAE to carry generated sound across a motion-guided join when no final soundtrack is selected."),
+                    io.Vae.Input("audio_vae", optional=True, tooltip="Encodes the conditioning track for Native H3 with source audio. Also carries generated sound across a motion-guided join when no soundtrack or guide is selected."),
                     io.AnyType.Input("reference_mode", optional=True)],
             outputs=[io.Conditioning.Output("positive"), io.Latent.Output("latent"),
                      io.Int.Output("keep_frames"), io.Int.Output("crop_start")])

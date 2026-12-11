@@ -29,6 +29,7 @@ Choose the render path in **Video Timeline Planner** and the duration mode in **
 | Render path | Timing and guidance |
 | --- | --- |
 | Native H3 | 24 FPS. Supports text only, first-frame, first-and-last and active-reference guidance. H3 can generate its own audio. |
+| Native H3 with source audio | 24 FPS. Uses the same H3 preset and visual inputs as Native H3. Each part receives the matching excerpt of **Conditioning track**. With an empty track, H3 generates clip audio. |
 | H3 lip-sync | 24 FPS. Uses a reference image and vocal guide. First-and-last bridges into the next scene. Active reference reuses the current image on a capacity split. |
 | WAN InfiniteTalk | 25 FPS. The first loop task renders the opening. Each extension uses the preceding motion frames and the corresponding position in the vocal track. The default context is 81 frames and the overlap is 9. An early cut keeps its timing. WAN uses a shorter motion history until the selected overlap is available. |
 | H3 video to video | 24 FPS. Ref2VA accepts motion outlines for a new subject or full-color footage for source edits. An optional target image supplies appearance. Depth, Pose and Canny edges use a compatible H3 Fun ControlNet Union patch. |
@@ -131,6 +132,8 @@ Under **Conditioning audio and final Sound**, select the duration track, vocal g
 Enable one music generator at a time. Its song works with **Audio override** switched off. If both generators are enabled, the video takes YuE2 first and both music groups can still render their songs.
 
 H3 lip-sync uses the selected recording for its audio guide, and WAN InfiniteTalk passes it to the speech encoder. Both export the selected final soundtrack. Native H3 uses the selected recording as its final soundtrack and generates motion from its visual conditioning.
+
+In **Native H3 with source audio**, choose **Recording** or **Isolated vocals** for **Conditioning track**. H3 receives the corresponding audio as it generates the pictures. **Final soundtrack** can carry a separate full mix. If the conditioning track is empty, the video uses ordinary Native H3 audio generation. With **Audio track length** and no audio at all, this mode uses the configured seconds.
 
 **Source clip lengths** keeps the video's timing when you replace its audio. **Audio track length** follows the duration track. To use the clip's own audio for lip-sync while exporting another recording, choose **Reference video** in **Conditioning track**. A short vocal guide is padded with silence. A short soundtrack repeats to fit. Select **None** for the final soundtrack to keep native H3's generated audio or produce silent lip-sync video.
 

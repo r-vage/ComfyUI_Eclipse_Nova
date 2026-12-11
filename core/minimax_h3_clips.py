@@ -11,8 +11,10 @@ from .minimax_h3_prompt_blend import transition_clip
 from .minimax_h3_segment_plan import (
     aligned_h3_length,
     audio_shape,
+    fit_h3_vae_audio,
 )
 from .video_scene_transitions import previous_influence
+from .video_source_guidance import part_audio
 
 CLIP_PLAN_TYPE = "ECLIPSE_H3_CLIP_PLAN"
 REFERENCE_MODES = ("first_and_last", "first_only", "last_only", "adjacent_pairs",
@@ -50,6 +52,7 @@ class H3ClipPlan:
     # V2 resolves image assignment independently of scene/technical split indices.
     soundtrack_only: bool = False
     source_metadata: dict | None = None
+    conditioning_audio: dict | None = field(default=None, repr=False, compare=False)
 
 
 def _plan_report(clips, total, source):
@@ -215,9 +218,24 @@ def clip_conditioning(plan, index, clip, vae, width, height, seed,
     if item.motion_frames or (item.crop_start and continuation and guidance != "Active reference"):
         if previous is None or previous.get_frame_count() != item.start:
             raise ValueError("Native H3 continuation needs the preceding rendered part.")
+        carry_sound = plan.audio is None and plan.conditioning_audio is None
         positive = guide_continuation(positive, latent, previous, item.crop_start, vae,
-                                      audio_vae if plan.audio is None else None)
-    if plan.audio is not None and not plan.soundtrack_only:
+                                      audio_vae if carry_sound else None)
+    if plan.conditioning_audio is not None:
+        from comfy_extras.nodes_lt import LTXVConcatAVLatent, LTXVSeparateAVLatent
+
+        if audio_vae is None:
+            raise ValueError("Connect the H3 audio VAE to use the conditioning track.")
+        preroll = item.crop_start if continuation or item.motion_frames else 0
+        excerpt = part_audio(plan.conditioning_audio, {"start": item.start, "crop_start": item.crop_start,
+                             "render": item.render, "keep": item.keep, "source_preroll": preroll}, FPS)
+        fitted = fit_h3_vae_audio(excerpt, item.render, audio_vae)
+        positive, = MiniMaxH3AddGuide.execute(positive, latent, 0, audio_vae=audio_vae, audio=fitted).result
+        # Reuse the same source latent for the audio guide and the sampler's fixed audio stream.
+        encoded = positive[0][1]["minimax_keyframes"][-1]["audio_latent"]
+        video, _ = LTXVSeparateAVLatent.execute(latent).result
+        latent, = LTXVConcatAVLatent.execute(video, {"samples": encoded, "noise_mask": torch.zeros_like(encoded)}).result
+    elif plan.audio is not None and not plan.soundtrack_only:
         if audio_vae is None:
             raise ValueError("An audio VAE is required to guide H3 with the selected soundtrack.")
         waveform, rate = audio_shape(plan.audio)

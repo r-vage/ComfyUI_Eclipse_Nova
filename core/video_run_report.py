@@ -14,6 +14,7 @@ from .video_timeline import (
     FRAME_PLAN_MODELS,
     MODEL_BRANCH,
     MODELS,
+    NATIVE_SOURCE_AUDIO,
     scene_image_report,
     shot_group_report,
 )
@@ -26,7 +27,8 @@ def checkpoint_family(checkpoint):
     if is_guided(checkpoint.get("plan")):
         return checkpoint["plan"]["family"]
     if checkpoint.get("kind") == "clips":
-        return MODELS[0]
+        metadata = (checkpoint.get("plan") or {}).get("source_metadata") or {}
+        return NATIVE_SOURCE_AUDIO if metadata.get("native_source_audio") else MODELS[0]
     plan = checkpoint.get("plan")
     return FRAME_PLAN_MODELS.get(plan.get("kind"), "") if isinstance(plan, dict) else ""
 

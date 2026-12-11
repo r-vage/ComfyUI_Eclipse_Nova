@@ -112,6 +112,8 @@ def render_inputs(plan, width, height, **kwargs):
         if not plan.soundtrack_only and data.reference_mode == "first_middle_first":
             reference_pair(data.images, data.reference_mode, 0)
         data = replace(data, audio=plan.audio)
+        if (plan.source_metadata or {}).get("native_source_audio"):
+            data = replace(data, conditioning_audio=plan.conditioning_audio)
     elif isinstance(plan, dict) and "reviewed_prompts" in plan:
         waveform, rate = audio_shape(data.conditioning_audio)
         if plan["kind"] == "MINIMAX_H3_SEGMENT_PLAN" and (
@@ -274,10 +276,12 @@ def load_checkpoint(run_path):
     if is_guided(plan):
         source_video = GuideMedia(_contained_file(root, value["motion_source"]))
     elif value["kind"] == "clips":
+        metadata = plan.get("source_metadata") or {}
         plan = H3ClipPlan(tuple(H3Clip(**item) for item in plan["clips"]), plan["total_frames"],
                           plan["audio_source"], audios["audio"], plan["report"],
                           soundtrack_only=plan.get("soundtrack_only", False),
-                          source_metadata=plan.get("source_metadata"))
+                          source_metadata=plan.get("source_metadata"),
+                          conditioning_audio=audios["conditioning_audio"] if metadata.get("native_source_audio") else None)
     elif value["kind"] != "frames":
         raise ValueError("Unsupported checkpoint render kind.")
     data = render_inputs(plan, value["width"], value["height"], images=images or None, source_video=source_video, **audios,

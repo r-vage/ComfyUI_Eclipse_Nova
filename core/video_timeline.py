@@ -63,8 +63,11 @@ from .wan_timeline import WAN_KIND, build_extension_tasks, wan_motion_frames, wa
 
 TIMELINE_TYPE = "ECLIPSE_VIDEO_TIMELINE"
 MODELS = ("Native H3", "H3 lip-sync", "WAN InfiniteTalk")
-TIMELINE_MODELS = (*MODELS, *GUIDED_MODELS)
-MODEL_BRANCH = dict(zip(MODELS, ("native", "segmented", "wan"), strict=True)) | dict.fromkeys(GUIDED_MODELS, "guided")
+NATIVE_SOURCE_AUDIO = "Native H3 with source audio"
+NATIVE_MODES = (MODELS[0], NATIVE_SOURCE_AUDIO)
+TIMELINE_MODELS = (*NATIVE_MODES, *MODELS[1:], *GUIDED_MODELS)
+MODEL_BRANCH = {**dict.fromkeys(NATIVE_MODES, "native"), MODELS[1]: "segmented", MODELS[2]: "wan",
+                **dict.fromkeys(GUIDED_MODELS, "guided")}
 FRAME_PLAN_MODELS = {PLAN_KIND: MODELS[1], WAN_KIND: MODELS[2]}
 GUIDES = ("First frame", "First and last", "Active reference")
 PER_SOURCE = "Per source clip"
@@ -141,7 +144,7 @@ class VideoTimeline:
         supplied_audio = family == MODELS[1]
         global_prompt = self.global_prompt
         audio = {}
-        h3_visual = family in (MODELS[0], H3_VIDEO)
+        h3_visual = family in (*NATIVE_MODES, H3_VIDEO)
         if h3_visual:
             global_prompt, audio = native_sound_direction(global_prompt, sound_description)
         user_direction = bool(global_prompt.strip())
@@ -199,7 +202,7 @@ def model_path(plan):
     if isinstance(plan, str) and plan in TIMELINE_MODELS:
         return plan
     if isinstance(plan, H3ClipPlan):
-        return MODELS[0]
+        return NATIVE_SOURCE_AUDIO if (plan.source_metadata or {}).get("native_source_audio") else MODELS[0]
     if is_guided(plan) and plan.get("family") in GUIDED_MODELS:
         return plan["family"]
     if isinstance(plan, dict) and plan.get("kind") in FRAME_PLAN_MODELS:
@@ -680,6 +683,15 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
         raise ValueError("Choose a timeline shot mode.")
     if automatic_shot_timing not in AUTO_SHOT_TIMINGS:
         raise ValueError("Choose an automatic shot timing mode.")
+    selected_model = model
+    clock_fallback = ""
+    if model == NATIVE_SOURCE_AUDIO:
+        model = MODELS[0]
+        if duration_source == DURATIONS[1] and timing_audio is None:
+            timing_audio = conditioning_audio if conditioning_audio is not None else soundtrack
+            if timing_audio is None:
+                duration_source = DURATIONS[3]
+                clock_fallback = "\nNo audio duration available. Using Total seconds."
     fps = GUIDED_FPS.get(model, 25 if model == MODELS[2] else int(H3_FPS))
     frames = flatten_images(images)
     if model in GUIDED_MODELS and reference_video is None:
@@ -735,6 +747,8 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
     scene_count = len(scenes)
     total = scenes[-1].end
     guide = _fit_guide(conditioning_audio, total, fps) if model != MODELS[0] else None
+    if selected_model == NATIVE_SOURCE_AUDIO and conditioning_audio is not None:
+        guide = _fit_guide(conditioning_audio, total, fps, purpose=NATIVE_SOURCE_AUDIO)
     sound = fit_soundtrack(soundtrack, total, fps)
     timing_report = ""
     if automatic_shot_timing != AUTO_SHOT_TIMINGS[0]:
@@ -837,7 +851,7 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
         if model == MODELS[1] and closing_image_index == len(scenes):
             selected.append(frames[closing])
     omitted = scenes[-1].end - total
-    report = (f"{model} · Source clips {len(sources)} · Scenes {scene_count} · Render parts {part_count}\n"
+    report = (f"{selected_model} · Source clips {len(sources)} · Scenes {scene_count} · Render parts {part_count}\n"
               f"{total} retained frames at {fps} FPS ({total / fps:.3f} s). Skipped final continuation: {omitted} frames.")
     if model == MODELS[2] and plan["tasks"] and plan["base_keep_frames"] < wan_overlap:
         start = plan["base_keep_frames"]
@@ -858,8 +872,18 @@ def plan_timeline(model, duration_source, seconds, global_prompt="", scene_promp
         report += "\nWAN InfiniteTalk uses one reference image per scene."
     if model == MODELS[0]:
         clips = tuple(replace(c, image_index=starts[c.part]) for c in plan)
-        plan = H3ClipPlan(clips, total, "selected soundtrack" if sound else "H3-generated audio",
-                          sound, report, soundtrack_only=True, source_metadata=metadata)
+        source = "selected soundtrack" if sound else "H3-generated audio"
+        if selected_model == NATIVE_SOURCE_AUDIO:
+            metadata["native_source_audio"] = True
+            report += clock_fallback
+            if guide is None:
+                report += "\nNo conditioning track supplied. H3 generates the clip audio."
+            else:
+                report += "\nThe conditioning track guides each render and stays fixed during sampling."
+                if sound is None:
+                    source = "decoded conditioning track"
+        plan = H3ClipPlan(clips, total, source, sound, report, soundtrack_only=True,
+                          source_metadata=metadata, conditioning_audio=guide)
     else:
         plan["source_metadata"] = metadata
     if model == MODELS[1] and sound is not None:

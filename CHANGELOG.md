@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-06
+
+### Version: 1.1.2
+
+- **Feat**
+  - Native H3 with source audio generates from text or stills while following the selected recording or vocal stem. Each render keeps its audio aligned through cuts, hidden warmup and continuation. An empty conditioning track lets H3 generate audio. Saved runs retain the selected guide for later parts.
+- **Changed files**
+  - core/minimax_h3_clips.py
+  - core/video_checkpoint.py
+  - core/video_run_report.py
+  - core/video_timeline.py
+  - py/RvVideo_Timeline.py
+  - pyproject.toml
+
 ## 2026-12-05
 
 ### Version: 1.1.1
