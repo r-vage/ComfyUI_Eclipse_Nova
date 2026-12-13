@@ -27,7 +27,7 @@ class RvPipe_IO_Detailer(io.ComfyNode):
             'clip': 'Optional. Encode positive and negative prompts upstream; the detailer uses the supplied conditioning unchanged.',
             'positive': 'One shared conditioning or a list from an upstream text encoder, in Detection category order. Keeps weighting, guidance and other metadata. Internal YOLO uses the first conditioning.',
             'negative': 'One shared negative conditioning, or a list matching the Detection categories (including zero-out results from the positive list). Internal YOLO uses the first conditioning.',
-            'denoise': 'One shared FLOAT or a FLOAT list in Detection category order, independent of detection count. Values: 0.0001 to 1. Use String Multiline string_list through Convert Primitive (FLOAT) for editable values. Requires Use pipe settings. Internal YOLO uses the first value; BBOXES require one value.',
+            'denoise': 'One shared FLOAT or a FLOAT list in Detection category order, independent of detection count. Enter values from 0.0001 to 1. Choose String List on String Multiline and connect string through Convert Primitive (FLOAT). Requires Use pipe settings. Internal YOLO uses the first value. BBOXES require one value.',
         }
         return io.Schema(
             node_id='IO Detailer [Eclipse Nova]', display_name='IO Detailer',

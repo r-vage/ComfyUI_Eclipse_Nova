@@ -2,22 +2,14 @@ torch
 numpy
 Pillow
 opencv-python
-scenedetect>=0.7.2,<0.8
+av>=18.1.1,<19; python_version >= "3.11"
+av>=17.1.0,<18; python_version < "3.11"
+spandrel>=0.4
 pilgram
-safetensors
+safetensors>=0.4,<0.9
 filelock
 torchvision
 PyYAML
 aiohttp
-SoundCard>=0.4.6,<0.5
 color-matcher>=0.6,<0.7
 kornia>=0.7.1
-spandrel>=0.4
-
-# Gemini nodes support
-# google-genai
-
-# Lyric alignment and glyph validation
-stable-ts==2.19.1
-faster-whisper>=1.2.1,<2
-fonttools>=4.0,<5

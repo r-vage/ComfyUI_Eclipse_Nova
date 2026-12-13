@@ -5,8 +5,7 @@ from comfy_api.latest import io
 
 from ..core import CATEGORY
 from ..core.cache_artifacts import artifact_fingerprint
-from ..core.frame_timeline import TIMELINE_TYPE
-from ..core.image_adjustments import execute_configuration
+from ..core.image_adjustments import TIMELINE_TYPE, execute_configuration
 from ..core.image_adjustments_configuration import (
     WIDGET_TYPE,
     configuration_fingerprint,

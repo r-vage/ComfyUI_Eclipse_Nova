@@ -1,5 +1,5 @@
 /** SPDX-License-Identifier: Apache-2.0
- * Conversion, crop and recorder controls on the shared Nova theme.
+ * Conversion and crop controls on the shared Nova theme.
  */
 import { element, button, SearchMenu } from './eclipse-panel-controls.js';
 
@@ -39,35 +39,6 @@ export class MediaToolForm {
                 const grid = this.grid(body); this.number(grid, 'mask_threshold'); this.number(grid, 'mask_blur');
                 this.note(body, 'Threshold defines the crop bounds. Blur softens the final mask without changing framing. An empty mask uses the full image.');
             });
-        } else {
-            this.bar(content, 'Format', 'format', ['strip_start_silence']);
-            const deviceRow = element('div', 'en-media-device-row'), field = element('div', 'en-panel-field');
-            field.append(element('span', '', 'Output device'));
-            const current = this.params.output_device === 'default' ? 'Default' : this.state.editor.deviceLabel || this.params.output_device;
-            const trigger = this.editable(button('', 'Output device', () => void this.controller.recorder.openDevices(trigger, this.menu)));
-            trigger.className = 'en-panel-select'; trigger.setAttribute('role', 'combobox'); trigger.setAttribute('aria-haspopup', 'listbox'); trigger.setAttribute('aria-expanded', 'false');
-            trigger.append(element('span', '', current), element('span', '', '▾')); trigger.title = current;
-            trigger.onkeydown = event => { if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); void this.controller.recorder.openDevices(trigger, this.menu); } };
-            field.append(trigger); deviceRow.append(field, this.editable(button('↻', 'Refresh devices', () => void this.controller.recorder.openDevices(trigger, this.menu))));
-            content.append(deviceRow);
-            this.section(content, 'output', 'Output', body => {
-                this.text(body, 'filename_prefix', 'Filename prefix');
-                if (this.params.format.includes('mp3')) this.choice(body, 'mp3_bitrate', 'MP3 bitrate');
-                this.note(body, 'Folder and prefix relative to ComfyUI output. Files receive a unique counter. Capture is 48 kHz stereo.');
-            });
-            if (this.params.strip_start_silence) this.section(content, 'silence', 'Leading silence', body => {
-                this.number(body, 'silence_threshold_db');
-                this.note(body, 'Detect activity in 10 ms windows and keep 50 ms before the onset. Update Output reuses the original capture.');
-            });
-            const actions = element('div', 'en-media-record-actions');
-            for (const [key, label] of [['start', 'Start'], ['stop', 'Stop'], ['update', 'Update Output']]) {
-                const action = button(label, label, () => void this.controller.recorder[key]()); action.dataset.recorderAction = key; actions.append(action);
-            }
-            content.append(actions);
-            const status = element('div', 'en-media-status'); status.setAttribute('role', 'status');
-            this.recorderStatus = element('div'); this.recorderError = element('div', 'en-media-error');
-            status.append(this.recorderStatus, this.recorderError); content.append(status);
-            this.note(content, 'Start captures and queues the workflow. Stop finalizes audio so downstream nodes can continue.');
         }
         root.replaceChildren(content); this.syncSummaries();
         if (focused) [...root.querySelectorAll('[data-field]')].find(item => item.dataset.field === focused)?.focus({ preventScroll: true });
@@ -135,7 +106,6 @@ export class MediaToolForm {
     summary(key) {
         const p = this.params;
         if (key === 'output') {
-            if (this.state.config.kind === 'recorder') return `${p.filename_prefix} · ${p.format.toUpperCase()}`;
             const divisor = Number(p.divisible_by) || 1;
             return ['target_width', 'target_height'].map(name => this.connected(name) ? `${name === 'target_width' ? 'width' : 'height'} input`
                 : Math.ceil(p[name] / divisor) * divisor).join(' × ');
@@ -146,16 +116,6 @@ export class MediaToolForm {
     }
     syncSummaries() {
         for (const item of this.controller.root.querySelectorAll('[data-media-summary]')) item.textContent = item.title = this.summary(item.dataset.mediaSummary);
-        this.syncRecorder();
-    }
-    syncRecorder() {
-        if (this.state.config.kind !== 'recorder') return;
-        const session = this.controller.recorder, active = session?.active ?? false, busy = session?.busy ?? false;
-        for (const field of this.controller.root.querySelectorAll('[data-media-editable]')) field.disabled = active || busy;
-        const enabled = { start: !active, stop: active && session?.state !== 'restoring', update: session?.ready === true };
-        for (const control of this.controller.root.querySelectorAll('[data-recorder-action]')) control.disabled = busy || !enabled[control.dataset.recorderAction];
-        if (this.recorderStatus) this.recorderStatus.textContent = `${session?.state ?? 'Idle'} · ${Number(session?.elapsed ?? 0).toFixed(1)} s`;
-        if (this.recorderError) this.recorderError.textContent = session?.error ?? '';
     }
     dispose() { this.menu.close(); }
 }

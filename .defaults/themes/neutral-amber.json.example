@@ -12,6 +12,9 @@
       "pipe": "#000000",
       "router": "#000000",
       "video": "#4a2636",
+      "timeline": "#364b86",
+      "scene": "#763e62",
+      "audio": "#14676d",
       "folder": "#2a3c5a",
       "bridge": "#005a88"
     }

@@ -1,11 +1,7 @@
 # Eclipse Nova visual tour
 
-These screenshots capture real panels in running ComfyUI. The Load Video and
-Load Image Timeline scenes use ComfyUI **0.42.1** with frontend **1.55.18**;
-earlier scenes were captured with 0.38.0 and frontend 1.53.10. Most use **Amber**,
-the yellow-gold theme used throughout this tour. **Neutral is the default.**
-The media examples use small sample files; model-dependent controls are shown
-without loading models.
+These screenshots show Nova’s prompt, image, sampling and routing panels in ComfyUI.
+Most use the **Amber** theme. **Neutral** is the default.
 
 Open an image to inspect it at full size. Each section links to the guide with
 settings, inputs and workflow examples.
@@ -67,12 +63,6 @@ prompts and seed to add to its pipe.
 
 ![Load Image with selective generation settings and a sample preview](assets/nova-load-image.png)
 
-[Image Filter Adjustments Advanced](Image_Adjustments.md) groups the finishing
-stages in processing order. Enable optional stages and pin the sections needed
-for the current edit.
-
-![Image adjustments with optional stages and a Color and light section](assets/nova-image-adjustments.png)
-
 [Image Resize](Image_Resize.md), [Text/Image FX](Image_FX.md) and
 [media tools](Media_Tool_Panels.md) use the same controls. Use
 [Image Selector / Comparer](Image_Review.md) to choose and compare results, or
@@ -87,60 +77,6 @@ Preview toggle independently; the final preview fits the remaining node space.
 Pipe destination values can override the local path and filename controls.
 
 ![Save Images with its Format section and a saved sample preview](assets/nova-save-images.png)
-
-[Save Prompt](Save_Prompt.md) uses matching Output/Format sections for
-TXT/CSV/JSON captions. [Read Prompt Files](ReadPromptFiles.md) controls iteration
-through prompt collections. [Save Video with Generation Data](Save_Video_Data.md)
-adds encoding, trim and loop controls for video output.
-
-## Work with audio and video
-
-[Load Video](Load_Video.md) places editable clip slots beside a player. Each clip
-has its own trim, audio, metadata and transition choices. Shared Blending supplies
-defaults; Global style affects the complete output. Source timing retains original
-timestamps; Fixed FPS resamples onto one frame grid. Build the joined preview to
-review trims and effects together.
-
-![Load Video with per-clip blends, Global style and a joined preview](assets/nova-load-video.png)
-
-[Load Image Timeline](Image_Timeline_Video.md#load-image-timeline) adds images
-directly as reorderable slots. Set each crop and outgoing blend, refresh the shared
-canvas, and optionally select one image's generation metadata. Its PIPE retains
-these choices through IO Image Timeline into the video renderer.
-
-![Load Image Timeline with ordered image slots, crop controls and Update previews](assets/nova-load-image-timeline.png)
-
-The [full image timeline tour](Image_Timeline_Video.md#load-image-timeline) also
-shows metadata selection and the connected loader → IO → renderer flow.
-
-[Load Audio](Load_Audio.md) auditions files or incoming audio and accepts start
-and duration overrides. [Lyric Captions](Lyric_Captions.md) keeps full-song
-alignment separate from clip-relative export. For recording and output, see
-[System Audio Recorder](System_Audio_Recorder.md), [Upscale Video](Upscale_Video.md)
-and [Save Video](Save_Video_Data.md).
-
-## Prepare characters and datasets
-
-[Character references and sheets](Character_Reference_Nodes.md#visual-tour)
-cover role-specific preparation, assembly and individual panel crops. Connected
-text and dimension inputs can override the local panel values. Reports describe
-the resolved roles or crops after execution.
-
-![Character Sheet Split with manual boundaries and a gutter](assets/nova-character-split.png)
-
-[Character Shot Planner](Character_Shot_Planner.md#visual-tour) keeps identity,
-scene and selection controls separate, with persistent reservations and aligned
-prompt/seed/shot-ID lists. All character tools are under **Eclipse Nova → Character**.
-
-## Plan exact video timelines
-
-The [MiniMax panels](MiniMax_H3_Audio_Planner.md#visual-tour) resolve each H3 lip-sync task and build its conditioning. Connect the guide flags, frame indices and conditioning family from Audio Plan Step together.
-
-![MiniMax H3 Segmented Conditioning with task and guide inputs](assets/nova-minimax-conditioning.png)
-
-[Frame timeline tools](Frame_Timeline.md#visual-tour) append and trim stored
-frames without concatenating all prior scenes into an image batch. Their tour
-also shows the base-only route when no extension tasks are needed.
 
 ## Route by shared priorities
 

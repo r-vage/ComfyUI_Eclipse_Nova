@@ -1,7 +1,7 @@
 # ComfyUI Eclipse Nova
 
-Eclipse Nova provides prompt editors, image/video/audio tools, sampling settings,
-character workflows and routing utilities for ComfyUI. Its redesigned nodes use
+Eclipse Nova provides prompt editors, image tools, sampling settings
+and routing utilities for ComfyUI. Its redesigned nodes use
 compact panels with collapsible sections, searchable choices and resizable
 previews in **classic canvas and Nodes 2.0**.
 
@@ -33,36 +33,32 @@ The screenshots show the Amber theme; Neutral is the default.
 | Prompts and text | [Smart Prompt](Readme/Smart_Prompt.md), [Wildcard Processor](Readme/Wildcard_Processor.md), [String Multiline](Readme/String_Multiline.md), [Prompt Styler](Readme/Prompt_Styler.md), [Prompt Forge](Readme/Prompt_Forge_Panel.md) |
 | Sampling and dimensions | [Sampler panels](Readme/Sampler.md), [Smart Folder](Readme/Smart_Folder.md), [Resolution Pipe](Readme/Resolution_Pipe.md) |
 | Images | [Loaders](Readme/Image_Loaders.md), [Resize](Readme/Image_Resize.md), [Adjustments](Readme/Image_Adjustments.md), [Text/Image FX](Readme/Image_FX.md), [Selection and comparison](Readme/Image_Review.md) |
-| Saving and metadata | [Save Images](Readme/Save_Images.md), [Save Video](Readme/Save_Video_Data.md), [Read Prompt Files](Readme/ReadPromptFiles.md), [Save Prompt](Readme/Save_Prompt.md) |
-| Audio and video | [Load Audio](Readme/Load_Audio.md), [Recorder](Readme/System_Audio_Recorder.md), [Load/Preview Video](Readme/Load_Video.md), [Scene and motion analysis](Readme/Scene_Analysis.md), [Upscale Video](Readme/Upscale_Video.md), [Lyric Captions](Readme/Lyric_Captions.md) |
-| Character and timeline workflows | [Character references](Readme/Character_Reference_Nodes.md), [Shot Planner](Readme/Character_Shot_Planner.md), [MiniMaxH3 VFLIRT2VA timelines](Readme/Video_Timeline.md), [MiniMax audio planning](Readme/MiniMax_H3_Audio_Planner.md), [MiniMax native clips](Readme/MiniMax_H3_Clips.md), [Frame timelines](Readme/Frame_Timeline.md) |
+| Saving and metadata | [Save Images](Readme/Save_Images.md), [Read Prompt Files](Readme/ReadPromptFiles.md), [Save Prompt](Readme/Save_Prompt.md) |
 | Routing and review | [Set/Get and Bridge](Readme/Set_Get_Bridge.md), [Get First / Get All Active](Readme/GetFirst_GetAllActive.md), [Previews and Stop](Readme/DOM_Previews.md), [Prompt Review](Readme/Prompt_Review.md), [Utilities](Readme/Utility_Nodes.md) |
 
-**Reference-video analysis** measures scene boundaries on CPU, limits cut frequency
-when requested, and samples bounded windows from disk or RAM. SmartLLM Nova describes
-motion for a separate image reference or full scenes for text-to-video. The H3
-adapter supplies measured cut times and separate global, first-part and next-part
-prompts. See the [scene analysis guide](Readme/Scene_Analysis.md) for node connections,
-independent detection/image resolutions, review warnings and saved-analysis reuse.
+**ComfyUI Eclipse Advanced** provides the dedicated video, audio and character nodes.
+Nova keeps Image Filter Adjustments Advanced, Get First Image, Get Last Image,
+Batch Interleave, Batch Slice, Image Batch Strip, both Image Batch Extend nodes,
+RIFE Multiplier, Audio Passer, WAN Model Passer and both IO Context Video nodes.
+These keep their original `[Eclipse Nova]` workflow IDs. The two context IDs
+are `Context Video [Eclipse Nova]` and `Context Video (WVW) [Eclipse Nova]`.
 
-**Video Run Storage** switches loop accumulation between CPU RAM, temporary disk
-and persistent output. **Load Video Run** restores saved parts and their soundtrack
-after a restart, while **Video Run Info** reports timing, size and part ranges.
-**Video Loop Start / Loop End** render and resume native H3, H3 lip-sync and WAN InfiniteTalk runs.
-Persistent runs save resolved timings, prompts, references and audio, so resume
-can reuse them after a restart. Stop after the current part and its accumulated
-preview, or limit the new parts per queue. **Video Part Seed** keeps sampling
-variation separate from planning and the retained media.
-**Loop Control** puts the live stop button outside a subgraph, connected to the
-loop through Get/Set. **Part Prompt Editor** follows the part being rendered on
-a new run. It reads the selected saved run for editing individual parts on Resume. Edits
-persist in the new revision while retained media stays intact.
-See [loop controls](Readme/Loops.md) for wiring, prompt editing and resume.
-See [saved runs](Readme/Frame_Timeline.md#ram-disk-and-saved-runs) for connections
-and the execution gates used to skip generation during re-export.
+### Opening a workflow from before the split
 
-The bundled [Get All Active shared-chain preview](Workflows/README.md) demonstrates
-routing with solid-color images and requires no models or input files.
+For moved nodes, change the suffix to `[Eclipse Advanced]`. Use these replacements
+where the name or wiring also changed.
+
+| Previous Nova name | Advanced name |
+| --- | --- |
+| `Append Video Clip_v2` | `Append Video Clip` |
+| `H3 Image Inputs_v2` | `H3 Image Inputs` |
+| `Scene Source Boundaries_v2` or `Scene Source Boundaries` | Enable **Preserve source clip boundaries** in **Scene Analysis Plan** |
+| `Scene Cuts per Second` | Set **Max cuts per second** in **Scene Analysis Plan** |
+| `Save Scene Analysis` | Enable **Save run** in **Scene Analysis Plan**. Connect jobs and completed descriptions directly to **Scene Analysis to H3**. |
+| `Render Lyric Captions_v2` | `Render Lyric Captions (Pipe)` |
+| `Render Lyric Captions` | IO Lyric Captions → Render Lyric Captions (Pipe) → IO Lyric Captions |
+
+Connect **Scene Detector** directly to **Scene Analysis Plan** to pass detected cuts and playlist joins.
 
 ## Why the new panels?
 
@@ -86,13 +82,13 @@ to adjust colors, opacity and shadows with a preview, then **Save** or **Save As
 You can also edit JSON themes under `themes/custom/` and reload them from settings.
 Bundled themes are extracted
 once from `.defaults/themes/`; edits and deletions in `themes/` survive updates.
-The selected design styles panel controls and untouched node defaults, preserving
-custom title and background colors across workflow reloads. **Theme regular nodes**
-and **Theme groups** are separate Appearance options, both off by default. Turning
-either off restores the previous colors. Preferences are stored in this pack’s
-`config.json`. The optional **Link Nova themes** button keeps installed SmartLLM
-Nova and Smart Model Loader Nova packs on Eclipse's theme, so future selections
-apply to all three. See [Node designs](Readme/Node_Design.md) for details and colors.
+Selecting a design or clicking **Apply current theme** resets Nova titles and
+backgrounds in the whole workflow, including subgraphs. Opening a workflow keeps
+its saved colors by default. **Recolor manually colored nodes** temporarily
+overrides them on load. **Theme regular nodes** and **Theme groups** extend the theme to
+other nodes and to groups. **Link Nova themes** shares the selection and manual
+recoloring preference with installed Eclipse Advanced, Smart Model Loader Nova
+and SmartLLM Nova packs. See [Node designs](Readme/Node_Design.md).
 
 Enable **Settings → Eclipse Nova → General → Use Sliders** to add sliders to
 bounded numeric fields in the redesigned panels. The setting applies immediately
@@ -116,14 +112,14 @@ python_embeded\python.exe -m pip install -r ComfyUI\custom_nodes\ComfyUI_Eclipse
 ```
 
 Restart ComfyUI and reload the browser. Search for `[Eclipse Nova]` or open the
-**🌒 Eclipse Nova** menu. Open **Video** for Load, Preview and Save. Its submenus
-are **Timeline**, **Scene**, **Runs & Loops**, **Captions**, **Guidance**, **MiniMax**
-and **WAN**. Find **Part Prompt Editor** under **Text** and character tools under
-**Character**.
+**🌒 Eclipse Nova** menu.
 
-Some features need additional runtimes: the [Advanced Detailer](Readme/Integrated_Detailer.md)
-has optional YOLO, SAM2 and matting backends; video, audio and caption tools also
-have their own requirements. The diffusion detailer engine is included in Eclipse.
+**Join** needs a torchaudio build matching your PyTorch installation only when
+combining audio clips with different sample rates. See [bundled fonts](fonts/README.md)
+for the fonts installed in an empty `models/fonts` directory.
+
+The [Advanced Detailer](Readme/Integrated_Detailer.md)
+has optional YOLO, SAM2 and matting backends. The diffusion detailer engine is included in Eclipse.
 Check the relevant guide
 before using those features. Wildcard Processor uses Nova’s own engine and does
 not require Impact Pack.
@@ -169,7 +165,7 @@ User-editable data lives inside this repository:
 | `patterns/` | Save Prompt content-rating terms |
 | `themes/` | Editable JSON themes and `custom/` overrides; extracted once |
 | `config.json` | Private Eclipse Nova configuration |
-| `.defaults/` | Distributed `.example` sources and their manifest |
+| `.defaults/` | Distributed `.example` sources and a local installation manifest |
 
 Startup extracts new defaults. An updated default replaces its extracted copy
 only if that copy still matches the previously shipped hash. Edited files and

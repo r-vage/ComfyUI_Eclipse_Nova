@@ -7,12 +7,12 @@ import sys
 # Prevent shadowing of ComfyUI's top-level utils package by comfy/utils.py when nodes.py is imported first.
 if "utils" not in sys.modules:
     try:
-        import utils  # type: ignore
+        import utils  # type: ignore  # noqa: F401 - establish ComfyUI import order
     except ImportError:
         pass
 
 from .core import version
-from .core.logger import log, cstr
+from .core.logger import log, cstr as cstr
 
 log.msg("", f"Version: {version}")
 
@@ -80,18 +80,9 @@ class EclipseExtension(ComfyExtension):
         from .py.RvImage_BatchExtendWithOverlap import RvImage_BatchExtendWithOverlap
         from .py.RvImage_BatchExtendWithRife import RvImage_BatchExtendWithRife
         from .py.RvImage_InsetCrop import RvImage_InsetCrop
-        from .py.RvImage_FilterAdjustmentsAdvanced import RvImage_FilterAdjustmentsAdvanced
-        from .py.RvImage_BiRefNetBackgroundRemoval import RvImage_BiRefNetBackgroundRemoval
-
-        # Audio nodes (diffusion loaders live in ComfyUI_SmartModelLoader)
-        from .py.RvVideo_RenderLyricCaptions import RvVideo_RenderLyricCaptions
-        from .py.RvVideo_RenderLyricCaptionsPipe import RvVideo_RenderLyricCaptionsPipe
-        from .py.RvVideo_ApplyReviewedLyricCaptions import RvVideo_ApplyReviewedLyricCaptions
-        from .py.RvAudio_LoadAudio import RvAudio_LoadAudio
-        from .py.RvAudio_TranscribeAudio import RvAudio_TranscribeAudio
-        from .py.RvAudio_SystemAudioRecorder import RvAudio_SystemAudioRecorder
 
         # Logic nodes
+        from .py.RvImage_FilterAdjustmentsAdvanced import RvImage_FilterAdjustmentsAdvanced
         from .py.RvLogic_Float import RvLogic_Float
         from .py.RvLogic_Integer_Gen import RvLogic_IntegerGen
         from .py.RvLogic_None import RvLogic_None
@@ -106,15 +97,12 @@ class EclipseExtension(ComfyExtension):
         from .py.RvPipe_IO_Detailer import RvPipe_IO_Detailer
 
         # Pipe IO nodes
-        from .py.RvPipe_IO_LyricCaptions import RvPipe_IO_LyricCaptions
         from .py.RvPipe_IO_12CH_Any import RvPipe_IO_12CH_Any
         from .py.RvPipe_IO_24CH_Any import RvPipe_IO_24CH_Any
         from .py.RvPipe_IO_36CH_Any import RvPipe_IO_36CH_Any
         from .py.RvPipe_IO_Context_Image import RvPipe_IO_Context_Image
         from .py.RvPipe_IO_Context_Video import RvPipe_IO_Context_Video
-        from .py.RvPipe_IO_Context_WanVideoWrapper import (
-            RvPipe_IO_Context_WanVideoWrapper,
-        )
+        from .py.RvPipe_IO_Context_WanVideoWrapper import RvPipe_IO_Context_WanVideoWrapper
         from .py.RvPipe_IO_LoadImage import RvPipe_IO_LoadImage
         from .py.RvPipe_IO_Generation_Data import RvPipe_IO_Generation_Data
         from .py.RvPipe_IO_Generation_Data_Gated import RvPipe_IO_Generation_Data_Gated
@@ -156,26 +144,14 @@ class EclipseExtension(ComfyExtension):
         from .py.RvRouter_WanVideoModel_Passer import RvRouter_WanVideoModel_Passer
         from .py.RvRouter_Pipe_Passer import RvRouter_Pipe_Passer
         from .py.RvRouter_IfElse import RvRouter_IfElse
-        from .py.RvImage_LoopImageSelector import RvImage_LoopImageSelector
 
         # Settings nodes
         from .py.RvSettings_ControlNetUnionType import RvSettings_ControlNetUnionType
         from .py.RvSettings_ResolutionPipe import RvSettings_ResolutionPipe
         from .py.RvSettings_SmartSamplerSettings import RvSettings_SmartSamplerSettings
 
-        # Character reference nodes
-        from .py.RvImage_CharacterReferenceSelect import RvImage_CharacterReferenceSelect
-        from .py.RvImage_CharacterPanels import (
-            RvImage_CharacterReferencePrepare,
-            RvImage_CharacterReferencePack,
-            RvImage_CharacterSheetPack,
-            RvImage_CharacterSheetSplit,
-        )
-
         # Text nodes
-        from .py.RvText_CharacterShotPlanner import RvText_CharacterShotPlanner
         from .py.RvText_DanbooruPromptForge import RvText_DanbooruPromptForge
-        from .py.RvText_ShotPlanSlice import RvText_ShotPlanSlice
         from .py.RvText_DeDuplicate import RvText_DeDuplicate
         from .py.RvText_DualText import RvText_DualText
         from .py.RvText_MarkdownNote import RvText_MarkdownNote
@@ -196,50 +172,6 @@ class EclipseExtension(ComfyExtension):
         from .py.RvTools_ModeRelay import RvTools_ModeRelay
         from .py.RvTools_ModeBridgeSet import RvTools_ModeBridgeSet
         from .py.RvTools_ModeBridgeGet import RvTools_ModeBridgeGet
-        from .py.RvVideo_LoopCalc import RvVideo_LoopCalc
-        from .py.RvAudio_LoopCalc import RvAudio_LoopCalc
-        from .py.RvVideo_LoopKeepCalc import RvVideo_LoopKeepCalc
-        from .py.RvAudio_LoopAlignSilence import RvAudio_LoopAlignSilence
-        from .py.RvVideo_WanLipSyncConditioning import RvVideo_WanLipSyncConditioning
-        from .py.RvVideo_TimelineDuration import RvVideo_TimelineDuration
-        from .py.RvVideo_TimelineWriterInputs import RvVideo_TimelineWriterInputs
-        from .py.RvVideo_SceneTransitions import RvVideo_ApplySceneTransitions, RvVideo_TransitionToNext
-        from .py.RvVideo_GuidancePreprocessor import RvVideo_GuidancePreprocessor
-        from .py.RvVideo_SourceGuidance import RvVideo_GuidedConditioning, RvVideo_GuidedDecode, RvVideo_SourceGuidance
-        from .py.RvVideo_Timeline import (
-            RvVideo_TimelineAudio, RvVideo_TimelinePlanner, RvVideo_TimelineIO, RvVideo_TimelineSelect,
-            RvVideo_TimelineGenerationPrompts, RvVideo_TimelineNativeConditioning, RvVideo_TimelineWanStep,
-        )
-        from .py.RvVideo_MiniMaxH3Panels import (
-            RvVideo_MiniMaxH3SegmentedStepPanel, RvVideo_MiniMaxH3SegmentedConditioningPanel,
-        )
-        from .py.RvVideo_TrimToShortest import RvVideo_TrimToShortest
-        from .py.RvVideo_Preview import RvVideo_Preview
-        from .py.RvVideo_FrameTimeline import (
-            RvVideo_TimelineLoopGate,
-            RvVideo_DecodeAppendTimeline,
-            RvVideo_TrimTimeline,
-        )
-        from .py.RvVideo_MiniMaxH3NativePlan import RvVideo_H3ImageInputs, RvVideo_SceneSourceBoundaries
-        from .py.RvVideo_AppendClip import RvVideo_AppendClip
-        from .py.RvVideo_RunStorage import RvVideo_RunStorage, RvVideo_LoadRun, RvVideo_RunGate, RvVideo_RunInfo
-        from .py.RvVideo_Resume import RvVideo_LoopStart, RvVideo_PartSeed
-        from .py.RvLogic_Loop import RvLogic_LoopStart, RvLogic_LoopEnd, RvLogic_LoopIteration
-        from .py.RvLogic_LoopControl import RvLogic_LoopControl
-        from .py.RvVideo_PartPromptEditor import RvVideo_PartPromptEditor
-        from .py.RvVideo_SaveData import RvVideo_SaveData
-        from .py.RvVideo_SceneAnalysis import (
-            RvVideo_SceneDetector, RvVideo_SceneCutsPerSecond, RvVideo_SceneAnalysisPlan, RvVideo_SceneFrameSampler,
-            RvVideo_SceneDescriptionCollector, RvVideo_SaveSceneAnalysis,
-            RvVideo_LoadSceneAnalysis, RvVideo_SceneAnalysisToH3,
-        )
-        from .py.RvVideo_Load import RvVideo_Load
-        from .py.RvVideo_ImageTimeline import RvVideo_ImageTimeline
-        from .py.RvPipe_IO_ImageTimeline import RvPipe_IO_ImageTimeline
-        from .py.RvImage_LoadImageTimeline import RvImage_LoadImageTimeline
-        from .py.RvVideo_Split import RvVideo_Split
-        from .py.RvVideo_Upscale import RvVideo_Upscale
-        from .py.RvVideo_FrameConsistency import RvVideo_FrameConsistency
         from .py.RvTools_ResolutionScale import RvTools_ResolutionScale
         from .py.RvTools_ShowAny import RvTools_ShowAny
         from .py.RvTools_ShowAnyStop import RvTools_ShowAnyStop
@@ -289,16 +221,8 @@ class EclipseExtension(ComfyExtension):
             RvImage_BatchExtendWithOverlap,
             RvImage_BatchExtendWithRife,
             RvImage_InsetCrop,
-            RvImage_FilterAdjustmentsAdvanced,
-            RvImage_BiRefNetBackgroundRemoval,
-            # Audio
-            RvVideo_RenderLyricCaptions,
-            RvVideo_RenderLyricCaptionsPipe,
-            RvVideo_ApplyReviewedLyricCaptions,
-            RvAudio_LoadAudio,
-            RvAudio_TranscribeAudio,
-            RvAudio_SystemAudioRecorder,
             # Logic
+            RvImage_FilterAdjustmentsAdvanced,
             RvLogic_Float,
             RvLogic_IntegerGen,
             RvLogic_None,
@@ -311,7 +235,6 @@ class EclipseExtension(ComfyExtension):
             RvPipe_IO_KSampler,
             RvPipe_IO_Detailer,
             # Pipe IO
-            RvPipe_IO_LyricCaptions,
             RvPipe_IO_12CH_Any,
             RvPipe_IO_24CH_Any,
             RvPipe_IO_36CH_Any,
@@ -355,20 +278,11 @@ class EclipseExtension(ComfyExtension):
             RvRouter_WanVideoModel_Passer,
             RvRouter_Pipe_Passer,
             RvRouter_IfElse,
-            RvImage_LoopImageSelector,
             # Settings
             RvSettings_ControlNetUnionType,
             RvSettings_ResolutionPipe,
             RvSettings_SmartSamplerSettings,
-            # Character references
-            RvImage_CharacterReferenceSelect,
-            RvImage_CharacterReferencePrepare,
-            RvImage_CharacterReferencePack,
-            RvImage_CharacterSheetPack,
-            RvImage_CharacterSheetSplit,
             # Text
-            RvText_CharacterShotPlanner,
-            RvText_ShotPlanSlice,
             RvText_DanbooruPromptForge,
             RvText_DeDuplicate,
             RvText_DualText,
@@ -389,54 +303,6 @@ class EclipseExtension(ComfyExtension):
             RvTools_ModeRelay,
             RvTools_ModeBridgeSet,
             RvTools_ModeBridgeGet,
-            RvVideo_LoopCalc,
-            RvAudio_LoopCalc,
-            RvVideo_LoopKeepCalc,
-            RvAudio_LoopAlignSilence,
-            RvVideo_WanLipSyncConditioning,
-            RvVideo_TimelineDuration,
-            RvVideo_TimelineWriterInputs,
-            RvVideo_TransitionToNext, RvVideo_ApplySceneTransitions,
-            RvVideo_GuidancePreprocessor, RvVideo_GuidedConditioning, RvVideo_GuidedDecode, RvVideo_SourceGuidance,
-            RvVideo_TimelineAudio, RvVideo_TimelinePlanner, RvVideo_TimelineIO, RvVideo_TimelineSelect,
-            RvVideo_TimelineGenerationPrompts, RvVideo_TimelineNativeConditioning, RvVideo_TimelineWanStep,
-            RvVideo_MiniMaxH3SegmentedStepPanel,
-            RvVideo_MiniMaxH3SegmentedConditioningPanel,
-            RvVideo_TrimToShortest,
-            RvVideo_Preview,
-            RvVideo_DecodeAppendTimeline,
-            RvVideo_TrimTimeline,
-            RvVideo_TimelineLoopGate,
-            RvVideo_H3ImageInputs,
-            RvVideo_SceneSourceBoundaries,
-            RvVideo_AppendClip,
-            RvVideo_RunStorage,
-            RvVideo_LoadRun,
-            RvVideo_RunGate,
-            RvVideo_RunInfo,
-            RvVideo_LoopStart,
-            RvLogic_LoopStart,
-            RvLogic_LoopEnd,
-            RvLogic_LoopIteration,
-            RvLogic_LoopControl,
-            RvVideo_PartPromptEditor,
-            RvVideo_PartSeed,
-            RvVideo_SaveData,
-            RvVideo_Load,
-            RvVideo_SceneDetector,
-            RvVideo_SceneCutsPerSecond,
-            RvVideo_SceneAnalysisPlan,
-            RvVideo_SceneFrameSampler,
-            RvVideo_SceneDescriptionCollector,
-            RvVideo_SaveSceneAnalysis,
-            RvVideo_LoadSceneAnalysis,
-            RvVideo_SceneAnalysisToH3,
-            RvVideo_ImageTimeline,
-            RvPipe_IO_ImageTimeline,
-            RvImage_LoadImageTimeline,
-            RvVideo_Split,
-            RvVideo_Upscale,
-            RvVideo_FrameConsistency,
             RvTools_ResolutionScale,
             RvTools_ShowAny,
             RvTools_ShowAnyStop,

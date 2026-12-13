@@ -1,18 +1,4 @@
-if (!document.getElementById('eclipse-tooltip-fix')) {
-    const _s = document.createElement('style');
-    _s.id = 'eclipse-tooltip-fix';
-    _s.textContent = '.p-tooltip { pointer-events: none !important; }';
-    document.head.appendChild(_s);
-}
-
 /** Shared widget state and renderer utilities. No global performance patches. */
-export function debounce(fn, delay) {
-    let timer;
-    return function (...args) {
-        clearTimeout(timer);
-        timer = setTimeout(() => fn(...args), delay);
-    };
-}
 export function notifyVue(node) {
     const widgets = node.widgets;
     if (widgets?.length) {

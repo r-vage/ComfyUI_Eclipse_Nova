@@ -35,12 +35,12 @@ def _fallback_config() -> dict[str, Any]:
             "log_level_options": "error | warning | info | debug",
             "node_design": "Theme filename (without .json) from this repo’s themes/ or themes/custom/ folder.",
         },
-        "log_level": "warning",
-        "vue_size_fix": True,
+        "log_level": "info",
         "use_sliders": False,
         "theme_regular_nodes": False,
         "theme_groups": False,
         "link_nova_themes": False,
+        "theme_manual_colors": False,
         "node_design": "neutral",
     }
 
@@ -49,7 +49,7 @@ def _read_default_config() -> dict[str, Any]:
     try:
         with DEFAULT_CONFIG_PATH.open("r", encoding="utf-8") as default_file:
             defaults = json.load(default_file)
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise JsonStoreError(
             f"Could not read default config '{DEFAULT_CONFIG_PATH}': {error}"
         ) from error

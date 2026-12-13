@@ -155,7 +155,7 @@ This is different from Set/Get: Set/Get routes **data**, Bridge routes **mode st
 | | |
 |---|---|
 | **Node name** | `Mode Bridge Set [Eclipse Nova]` |
-| **Category** | Eclipse Nova > Tools |
+| **Category** | Eclipse Nova > Set-Get |
 | **Output** | `oc` — connect to Switchers, Repeaters, or other mode nodes |
 | **Widget** | `bridge name` — text field for the channel name |
 
@@ -168,7 +168,7 @@ It also has a wired output (`oc`) for connecting to mode propagation nodes like 
 | | |
 |---|---|
 | **Node name** | `Mode Bridge Get [Eclipse Nova]` |
-| **Category** | Eclipse Nova > Tools |
+| **Category** | Eclipse Nova > Set-Get |
 | **Widget** | `bridge name` — dropdown listing all existing Bridge Set names |
 
 Selecting a Bridge Set immediately applies its current mode to the Get and its connected nodes. Nodes wired to the Get later also inherit that mode. Changing the Set then updates all its Gets.

@@ -1,14 +1,10 @@
-# Bounded CPU editing effects shared by image timelines and video playlists.
+# CPU transition effects for image batch overlap.
 import math
-from fractions import Fraction
 
 import cv2
 import numpy as np
 
 TRANSITION_EFFECTS = ("ghost_zoom", "light_leak", "block_glitch", "zoom_blur", "dip_to_black")
-STYLE_MODES = ("off", "cool_desaturated", "ghost_zoom", "light_leak", "block_glitch",
-               "zoom_blur", "pulse_black", "black_pulse_flash", "ghost_edit", "glitch_edit")
-STYLE_DEFAULTS = {"style": "off", "style_strength": 0.5, "style_period": 2.0}
 EFFECT_TOOLTIPS = {
     "ghost_zoom": "Moving, enlarged translucent copies create a double-exposure transition.",
     "light_leak": "Two soft, warm-white flashes brighten the crossfade.",
@@ -16,22 +12,6 @@ EFFECT_TOOLTIPS = {
     "zoom_blur": "A radial zoom and blur pulse masks the crossfade.",
     "dip_to_black": "Fade the outgoing image to black, then reveal the next image.",
 }
-STYLE_TOOLTIP = (
-    "Applies to the entire output, including holds and transitions. Cool desaturated is a constant grade; "
-    "other styles repeat at the selected period. Black pulse flash pairs warm-white flashes with black dips. "
-    "Ghost edit combines the grade, ghost zoom and flashes. "
-    "Glitch edit combines the grade, blocks, zoom blur, flashes and black dips. Cycles are time-based, not beat detection."
-)
-
-
-def validate_style(style="off", style_strength=0.5, style_period=2.0):
-    if not isinstance(style, str) or style not in STYLE_MODES:
-        raise ValueError("Select a supported global style.")
-    for label, value, lower, upper in (("Style strength", style_strength, 0, 1),
-                                       ("Style period", style_period, 0.2, 60)):
-        if type(value) not in (int, float) or not math.isfinite(value) or not lower <= value <= upper:
-            raise ValueError(f"{label} must be between {lower} and {upper}.")
-    return {"style": style, "style_strength": style_strength, "style_period": style_period}
 
 
 def _zoom(frame, scale, dx=0, dy=0):
@@ -113,48 +93,3 @@ def transition_effect(first, second, alpha, mode):
     if base.shape[-1] == 4:
         color = np.concatenate((color, base[..., 3:]), axis=-1)
     return np.clip(color, 0, 1)
-
-
-def style_frame(frame, seconds, *, style="off", style_strength=0.5, style_period=2.0):
-    # One uint8 RGB frame in/out. No video-sized arrays, history or global RNG.
-    if style == "off" or style_strength == 0:
-        return frame
-    phase = (float(seconds) / style_period) % 1
-    strength = style_strength
-    color = frame.astype(np.float32) / 255
-    if style in ("cool_desaturated", "ghost_edit", "glitch_edit"):
-        gray = color @ np.array([.2126, .7152, .0722], np.float32)
-        graded = (color * .55 + gray[..., None] * .45) * np.array([.8, .86, .94], np.float32)
-        color = color * (1 - strength) + graded * strength
-    pulse = math.sin(math.pi * phase) ** 4
-    if style in ("ghost_zoom", "ghost_edit"):
-        color = _ghost(color, pulse * strength, phase)
-    if style in ("zoom_blur", "glitch_edit"):
-        color = _zoom_blur(color, pulse * strength)
-    if style in ("block_glitch", "glitch_edit"):
-        color = _glitch(color, pulse * strength, math.floor(float(seconds) * 12))
-    if style in ("light_leak", "black_pulse_flash", "ghost_edit", "glitch_edit"):
-        color = _flash(color, strength, phase)
-    if style in ("pulse_black", "black_pulse_flash", "glitch_edit"):
-        dip = math.exp(-((phase - .92) / .045) ** 4)
-        color *= 1 - strength * dip
-    return np.clip(color * 255, 0, 255).round().astype(np.uint8)
-
-
-def styled_frames(frames, timing, **settings):
-    settings = validate_style(**settings)
-    iterator = iter(frames)
-    position = Fraction()
-    previous = rendered = None
-    try:
-        for frame, duration in zip(iterator, timing.durations, strict=True):
-            # Still-image holds share one array. Reuse constant grading while
-            # moving styles continue to follow the uninterrupted output clock.
-            if frame is not previous or settings["style"] != "cool_desaturated":
-                rendered = style_frame(frame, position, **settings)
-            previous = frame
-            yield rendered
-            position += duration
-    finally:
-        if hasattr(iterator, "close"):
-            iterator.close()

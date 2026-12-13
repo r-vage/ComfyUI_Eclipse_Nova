@@ -4,6 +4,7 @@
 # All behavior is handled by the frontend JavaScript (eclipse-mode-nodes.js).
 
 from comfy_api.latest import io  # type: ignore
+
 from ..core import CATEGORY
 
 
@@ -13,7 +14,7 @@ class RvTools_ModeBridgeSet(io.ComfyNode):
         return io.Schema(
             node_id="Mode Bridge Set [Eclipse Nova]",
             display_name="Mode Bridge Set",
-            category=CATEGORY.MAIN.value + CATEGORY.TOOLS.value,
+            category=CATEGORY.MAIN.value + CATEGORY.SET_GET.value,
             inputs=[],
             outputs=[
                 io.AnyType.Output(

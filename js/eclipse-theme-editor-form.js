@@ -33,13 +33,13 @@ export function themePreview(parent) {
 
 export function themeForm(parent, theme, schema, change) {
     parent.replaceChildren();
-    const section = (title, open = false, note = '') => {
-        const details = element('details', 'en-theme-section'); details.open = open;
+    const section = (title, note = '') => {
+        const details = element('details', 'en-theme-section');
         details.append(element('summary', '', title));
         if (note) details.append(element('p', 'en-theme-note', note));
         const fields = element('div', 'en-theme-fields'); details.append(fields); parent.append(details); return fields;
     };
-    const node = section('Node colors', true);
+    const node = section('Node colors');
     for (const key of ['background', 'title']) colorControl(node, `Node ${key}`, theme.node[key], value => { theme.node[key] = value; change(); }, true);
     const groups = [
         ['Text and status', ['text', 'muted', 'label', 'error', 'success', 'warning', 'danger', 'accent']],
@@ -50,7 +50,7 @@ export function themeForm(parent, theme, schema, change) {
     const assigned = new Set(groups.flatMap(([, keys]) => keys));
     groups.push(['Surfaces and menus', schema.colors.filter(key => !assigned.has(key))]);
     for (const [label, keys] of groups) {
-        const fields = section(label, label === 'Buttons');
+        const fields = section(label);
         for (const key of keys) colorControl(fields, titleCase(key), theme.tokens[key], value => { theme.tokens[key] = value; change(); });
     }
     const shadows = section('Shadows');
@@ -63,9 +63,9 @@ export function themeForm(parent, theme, schema, change) {
     const scheme = element('select'); for (const name of ['dark', 'light']) { const option = element('option', '', titleCase(name)); option.value = name; scheme.append(option); }
     scheme.value = theme.tokens['color-scheme']; fieldLabel(layout, 'Color scheme', scheme);
     scheme.onchange = () => { theme.tokens['color-scheme'] = scheme.value; change(); };
-    const legacy = section('Shared template colors', false,
-        'These fields are kept for compatible theme files. Eclipse preserves user node colors and does not force category or routing colors.');
-    colorControl(legacy, 'Routing background', theme.node.routing_background, value => { theme.node.routing_background = value; change(); }, true);
+    const shared = section('Shared template colors',
+        'Enabled categories set the automatic title color. Unchecked categories use Node title. Routing background is retained for theme-file compatibility.');
+    colorControl(shared, 'Routing background', theme.node.routing_background, value => { theme.node.routing_background = value; change(); }, true);
     for (const key of schema.categories) {
         const wrapper = element('div'); const enabled = element('input'); enabled.type = 'checkbox'; enabled.checked = Object.hasOwn(theme.node.category_titles, key);
         fieldLabel(wrapper, `Include ${key} title`, enabled);
@@ -73,6 +73,6 @@ export function themeForm(parent, theme, schema, change) {
         let color = theme.node.category_titles[key] ?? theme.node.title;
         colorControl(fields, `${titleCase(key)} title`, color, value => { color = value; theme.node.category_titles[key] = value; change(); }, true);
         enabled.onchange = () => { fields.disabled = !enabled.checked; if (enabled.checked) theme.node.category_titles[key] = color; else delete theme.node.category_titles[key]; change(); };
-        wrapper.append(fields); legacy.append(wrapper);
+        wrapper.append(fields); shared.append(wrapper);
     }
 }

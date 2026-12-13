@@ -1,14 +1,19 @@
-/** Optional theme selection linking through installed packs' public settings. */
+/** Share the selected design and its title colors with linked Nova packs. */
 export function createThemeLink({ app, api, notice }) {
     const settingId = 'EclipseNova.NodeDesign.LinkNovaThemes';
     const companions = [
-        { id: 'SML2.NodeDesign', name: 'Smart Model Loader Nova' },
-        { id: 'SmartLLMNova.NodeDesign', name: 'SmartLLM Nova' },
+        { id: 'EclipseAdvanced.NodeDesign', name: 'Eclipse Advanced', suffix: ' [Eclipse Advanced]' },
+        { id: 'SML2.NodeDesign', name: 'Smart Model Loader Nova', suffix: ' [SML2]' },
+        { id: 'SmartLLMNova.NodeDesign', name: 'SmartLLM Nova', suffix: ' [SmartLLM Nova]' },
     ];
     const settings = app.ui.settings;
     let enabled = false, started = false, theme = null, revision = 0, saving = 0;
     let pending = Promise.resolve(), button = null;
+    let recolorManual = false;
+    let titlePalette = null, publishedTitles = null;
     const installed = () => companions.filter(({ id }) => settings.settingsLookup?.[id]);
+    const isCompanionNode = node => [node.comfyClass, node.type, node.constructor?.type].some(type =>
+        typeof type === 'string' && companions.some(({ suffix }) => type.endsWith(suffix)));
 
     function paint() {
         if (!button) return;
@@ -16,13 +21,19 @@ export function createThemeLink({ app, api, notice }) {
         button.setAttribute('aria-pressed', String(enabled));
         button.disabled = !started || saving > 0 || (!enabled && !installed().length);
         button.title = !installed().length
-            ? 'Enable SmartLLM Nova or Smart Model Loader Nova to link its theme.'
-            : 'Keep the installed Nova packs on the theme selected in Eclipse.';
+            ? 'Install Eclipse Advanced, Smart Model Loader Nova or SmartLLM Nova to link themes.'
+            : 'Use the Eclipse Nova theme and manual recoloring preference in linked packs.';
     }
 
-    async function sync(request) {
-        if (!enabled || !started || !theme || request !== revision) return;
-        const selected = theme, errors = [];
+    async function sync(request, reset = false) {
+        if (!started || request !== revision) return;
+        const titles = enabled ? titlePalette : null;
+        if (publishedTitles !== titles) {
+            publishedTitles = titles;
+            globalThis.dispatchEvent?.(new CustomEvent('eclipse-nova:linked-title-colors', { detail: titles }));
+        }
+        if (!enabled || !theme) return;
+        const selected = theme, manual = recolorManual, errors = [];
         for (const { id, name } of installed()) {
             if (!enabled || request !== revision) break;
             const choices = settings.settingsLookup[id].options;
@@ -33,22 +44,40 @@ export function createThemeLink({ app, api, notice }) {
                 errors.push(`${name} does not have theme “${selected}”. Add it to that pack’s themes folder and reload its themes.`);
                 continue;
             }
-            if (settings.getSettingValue(id) === selected) continue;
+            // An unchanged selection still needs an explicit reset. Passive synchronization
+            // on startup or catalog reload must preserve the workflow's manual colors.
+            const changing = settings.getSettingValue(id) !== selected;
+            const signal = (start, apply = false) => globalThis.dispatchEvent?.(new CustomEvent(
+                'eclipse-nova:linked-theme-sync', { detail: { settingId: id, theme: selected, start, reset: apply } }
+            ));
+            let applied = false;
+            if (changing) signal(true);
             try {
-                // The owning pack validates, applies and saves its own preference.
-                await settings.setSettingValueAsync(id, selected);
-                if (settings.getSettingValue(id) !== selected) throw Error('The theme change did not save.');
+                const manualId = `${id}.ManualColors`;
+                // Each installed pack owns its settings. Older versions only expose the selector.
+                for (const [key, value] of [[id, selected], [manualId, manual]]) {
+                    if (request !== revision) break;
+                    if (!settings.settingsLookup[key] || settings.getSettingValue(key) === value) continue;
+                    await settings.setSettingValueAsync(key, value);
+                    if (settings.getSettingValue(key) !== value) throw Error('The appearance change did not save.');
+                }
+                applied = reset && request === revision && settings.getSettingValue(id) === selected;
             } catch (error) {
                 errors.push(`${name} could not select “${selected}”: ${error.message}`);
+            } finally {
+                if (changing || applied) signal(false, applied);
             }
         }
         if (errors.length && request === revision) notice(errors.join('\n'));
     }
 
-    function setTheme(value) {
+    function setTheme(value, manual = recolorManual, nodeColors, reset = false) {
+        if (nodeColors) titlePalette = { id: value, title: nodeColors.title, category_titles: nodeColors.category_titles };
+        else if (value !== theme) titlePalette = null;
         theme = value;
+        recolorManual = manual;
         const request = ++revision;
-        pending = pending.then(() => sync(request)).catch(error => notice(`Could not link Nova themes: ${error.message}`));
+        pending = pending.then(() => sync(request, reset)).catch(error => notice(`Could not link Nova themes: ${error.message}`));
         return pending;
     }
 
@@ -59,7 +88,7 @@ export function createThemeLink({ app, api, notice }) {
         pending = pending.then(async () => {
             try {
                 if (value && !installed().length) {
-                    notice('No installed SmartLLM Nova or Smart Model Loader Nova theme control is available.');
+                    notice('No installed companion theme control is available.');
                     return;
                 }
                 if (value !== enabled) {
@@ -84,7 +113,7 @@ export function createThemeLink({ app, api, notice }) {
         settings.addSetting({
             id: settingId, category: ['Eclipse Nova', 'Appearance', 'LinkNovaThemes'],
             name: 'Link Nova themes', defaultValue: '', sortOrder: 499.5,
-            tooltip: 'Keep SmartLLM Nova and Smart Model Loader Nova on Eclipse’s selected theme. Click again to unlink. Custom themes must exist in each linked pack.',
+            tooltip: 'Share the theme and manual recoloring setting with Eclipse Advanced, Smart Model Loader Nova and SmartLLM Nova. Each linked pack needs its own copy of a custom theme.',
             type() {
                 button = document.createElement('button');
                 button.className = 'comfy-menu-btn'; button.type = 'button';
@@ -101,5 +130,5 @@ export function createThemeLink({ app, api, notice }) {
         return setTheme(theme);
     }
 
-    return { initialize, start, setTheme, setEnabled };
+    return { initialize, start, setTheme, setEnabled, isCompanionNode };
 }

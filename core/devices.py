@@ -19,11 +19,3 @@ def resolve_device(value='default'):
         return torch.device('cpu')
     import comfy.model_management as mm
     return mm.get_torch_device()
-
-
-def whisper_device(value='default'):
-    # CTranslate2 supports NVIDIA CUDA, not PyTorch's ROCm/MPS/XPU backends.
-    device = resolve_device(value)
-    if device.type != 'cuda' or torch.version.hip:
-        return torch.device('cpu')
-    return device

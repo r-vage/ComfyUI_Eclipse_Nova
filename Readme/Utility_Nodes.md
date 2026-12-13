@@ -24,7 +24,6 @@ Quick reference for Eclipse's helper nodes — routers, joiners, cleanup, and ot
     - [Stop](#stop)
     - [Resolution Scale](#resolution-scale)
     - [Mode Control Tools](#mode-control-tools)
-    - [Loop Calculator / Keep Calculator](#loop-calculator--keep-calculator)
 
 ---
 
@@ -58,7 +57,7 @@ Mute the higher-priority source to use the next available input. Slots grow
 automatically up to 64; no selector widget is needed.
 
 The output is a wildcard. Connect it to a destination that supports every type
-your branches may produce, such as **Save Video Data [Eclipse Nova]** for IMAGE/VIDEO.
+your branches may produce, such as **Save Video Data [Eclipse Advanced]** for IMAGE/VIDEO.
 The switch does not convert types. All connected, active branches execute
 normally. Empty strings/containers and None are skipped; zero and False are
 valid values. If every input is empty, the output is None. Image batches and
@@ -80,7 +79,6 @@ an invalid conversion or a nonnumeric result. Other nodes may validate, convert
 or reject values differently; a type-mismatch warning before queueing is not
 guaranteed.
 
-For caption muting, see [the lyric-caption wiring](Lyric_Captions.md#muting-captions).
 
 ### Any Multi-Switch Purge
 
@@ -141,13 +139,13 @@ Combines multiple inputs into one. Auto-detects the input type and handles each 
 | **STRING** | Concatenated with delimiter |
 | **IMAGE** | Tensors resized to match first image, then batched (cat along dim 0) |
 | **MASK** | Tensors batched (cat along dim 0) |
-| **AUDIO** | Clips appended in input order along the timeline; differing sample rates are resampled to the highest rate and mono is expanded when needed |
+| **AUDIO** | Appends clips in input order and expands mono when needed. For mixed sample rates, Join uses torchaudio to resample to the highest rate. |
 | **INT / FLOAT** | Converted to strings and joined with delimiter |
 | **LIST** | Flattened and joined with delimiter |
 
 For consecutive video segments, join their audio outputs here before connecting the
-single result to Save Video with Generation Data. ComfyUI's **Merge Audio** overlays tracks from time
-zero; use it for simultaneous layers, not for sequential video segments.
+single result to **Save Video Data [Eclipse Advanced]**. Use ComfyUI's **Merge Audio** to overlay
+tracks from time zero.
 
 **Category:** `Eclipse Nova > Conversion`
 
@@ -278,17 +276,5 @@ Scales image resolutions and coordinate boundaries (e.g. for crop and detailer o
 ### Mode Control Tools
 
 A suite of nodes (`Mode Toggle`, `Switcher`, `Repeater`, `Relay`, and `Bridge Set/Get`) designed to wireless control execution flows, muting/bypassing entire subgraphs, or routing wireless named data channels across your workflow canvas.
-
-**Category:** `Eclipse Nova > Tools`
-
-### Loop Calculator / Keep Calculator
-
-Video processing helpers for calculating loop iterations and frame counts:
-
-**Loop Calculator** — Given total frames, context length, and overlap, calculates how many loops are needed to process the entire video.
-
-**Keep Calculator** — Given the same parameters plus the current loop count, calculates how many frames to keep from the current batch.
-
-Both are used with video pipelines (e.g., SeedVR2, AnimateDiff) to handle frame batching correctly.
 
 **Category:** `Eclipse Nova > Tools`

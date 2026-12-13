@@ -1,5 +1,6 @@
 /** Compact Prompt, Result and Seed sections for the wildcard text/list node. */
 import { element, button, SearchMenu } from './eclipse-panel-controls.js';
+import { textOutputButton, textOutputLabel } from './eclipse-text-output.js';
 import { seedControls } from './eclipse-panel-seed-controls.js';
 import { TextFieldSizes } from './eclipse-panel-text-layout.js';
 import { runActions } from './eclipse-panel-run.js';
@@ -48,7 +49,9 @@ export class WildcardForm {
     prompt(parent) {
         const connected = this.controller.connected('wildcard_text');
         const input = this.textarea('Prompt', this.state.config.texts.prompt);
-        input.placeholder = 'Use __wildcards__ or {option1|option2}. One prompt per line.';
+        input.placeholder = this.state.config.as_list
+            ? 'One prompt per line. Use __wildcards__ or {option1|option2}.'
+            : 'Enter a complete prompt or lyrics. Use __wildcards__ or {option1|option2}.';
         input.disabled = connected;
         input.oninput = () => this.edit(state => { state.config.texts.prompt = input.value; }, false);
         const actions = element('div', 'en-panel-inline');
@@ -67,7 +70,10 @@ export class WildcardForm {
         toggle.className = 'en-panel-disclosure'; toggle.setAttribute('aria-expanded', String(!collapsed));
         toggle.append(element('span', '', collapsed ? '▸' : '▾'), element('span', 'en-panel-bar-label', 'Mode:'));
         const local = this.state.config.seed.source === 'local', populate = this.state.config.mode === 'populate';
-        if (collapsed) toggle.append(element('span', 'en-panel-summary', populate ? `Populate · ${local ? 'Local seed' : 'Input seed'}` : 'Fixed'));
+        if (collapsed) {
+            const mode = populate ? (local ? 'Populate · Local seed' : 'Populate · Input seed') : 'Fixed';
+            toggle.append(element('span', 'en-panel-summary', mode + ' · ' + textOutputLabel(this.state.config.as_list)));
+        }
         bar.append(toggle);
         if (!collapsed) {
             for (const [mode, label] of [['populate', 'Populate'], ['fixed', 'Fixed']]) {
@@ -76,6 +82,7 @@ export class WildcardForm {
                 control.title = mode === 'populate' ? 'Expand Prompt using the seed each run.' : 'Keep the displayed Result and edit it directly. Prompt, substitutions and seed are ignored.';
                 bar.append(control);
             }
+            bar.append(textOutputButton(this.controller));
             if (populate) {
                 const control = button('Local seed', 'Local seed', () => this.edit(state => state.setLocalSeed(!local, this.controller.connected('seed_input'))));
                 control.disabled = local && !this.controller.connected('seed_input'); control.setAttribute('aria-pressed', String(local));

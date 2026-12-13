@@ -16,16 +16,17 @@ app.registerExtension({
             const spec = inputData[1].editorSpec, fillHeight = !!(spec.layout.preview || spec.layout.annotation);
             const controller = new ConfigurationPanel(node, name, inputData[1], {
                 State: OperationState, Form: OperationForm, widgetType: WIDGET_TYPE, editorKey: EDITOR_KEY,
-                className: 'en-operation', label: `${spec.title} editor`, fillHeight, minHeight: 100,
+                className: 'en-operation', label: `${spec.title} editor`, fillHeight, minHeight: spec.layout.annotation ? 52 : 100,
                 onDispose: node => { controllers.get(node)?.form.destroy(); controllers.delete(node); },
             });
             controllers.set(node, controller);
+            if (spec.layout.annotation) return { widget: controller.widget, minWidth: 240, minHeight: 120 };
             return { widget: controller.widget, minWidth: 320, ...(fillHeight ? { minHeight: 300 } : {}) };
         } };
     },
     beforeRegisterNodeDef(nodeType, data) {
         const spec = data.input?.required?.configuration?.[1]?.editorSpec;
-        if (spec?.family !== 'operation') return;
+        if (data.input?.required?.configuration?.[1]?.widgetType !== WIDGET_TYPE) return;
         if (spec.layout.annotation) nodeType.prototype.isVirtualNode = true;
         const configure = nodeType.prototype.onConfigure, added = nodeType.prototype.onAdded,
             connected = nodeType.prototype.onConnectionsChange, executed = nodeType.prototype.onExecuted;

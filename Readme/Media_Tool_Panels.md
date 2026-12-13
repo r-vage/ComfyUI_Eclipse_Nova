@@ -1,6 +1,6 @@
-# Image conversion, mask cropping and system recording
+# Image conversion and mask cropping
 
-**Image Convert**, **Image Crop by Mask** and **System Audio Recorder** use
+**Image Convert** and **Image Crop by Mask** use
 Nova's selected design in both classic canvas and Nodes 2.0. Their serialized
 IDs end in `[Eclipse Nova]`.
 
@@ -38,33 +38,3 @@ An empty mask frames the full image. A single mask can serve an image batch, and
 a single image can serve a mask batch. Each output list item retains its batch
 dimension. Areas outside the source image are black and remain masked for
 inpainting. The existing tensor resampler uses Bicubic for the Lanczos option.
-
-## System Audio Recorder
-
-The Format bar selects WAV, WAV + MP3 or MP3 and toggles **Trim silence**. Output
-contains the filename prefix and, for MP3, bitrate. Enabling Trim silence adds
-the Leading silence section with its dBFS threshold.
-
-Open **Output device** or use its refresh button to read the current device list.
-Saved selections retain the device ID. Loading an idle node does not enumerate
-devices or start recording.
-
-1. Connect `audio` to the downstream workflow and choose the output settings.
-2. Press **Start** to begin capture and submit the workflow. Settings are locked
-   during capture; execution waits at the recorder.
-3. Press **Stop** to finalize the requested files and let downstream execution
-   continue. This does not cancel the queue.
-4. Change the output or silence settings and press **Update Output** to publish
-   another version from the retained capture and queue again.
-
-The outputs remain `audio`, `wav_path`, `mp3_path` and `duration`. Capture stays
-48 kHz stereo. Published files remain intact when a session is released. A
-retained recording can be restored while the same ComfyUI process is running;
-restarting the server requires a new capture.
-
-Status polling runs during active capture and stops when the recording is ready.
-Rejected submissions and execution interruptions abort an active capture.
-Deleting the node releases its private recording source.
-
-See the [System Audio Recorder guide](System_Audio_Recorder.md) for supported
-platforms, trim behavior and file handling.

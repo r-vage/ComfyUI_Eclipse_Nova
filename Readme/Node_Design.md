@@ -4,7 +4,7 @@ Choose **Settings → Eclipse Nova → Appearance → Node design**. The setting
 in classic canvas and Nodes 2.0. Neutral is
 the default for new installations; existing saved theme choices are preserved.
 
-| Bundled theme | Background | Automatic title | Optional group color | Controls |
+| Bundled theme | Background | Default title | Optional group color | Controls |
 | --- | --- | --- | --- | --- |
 | Jade | RGB 26 (`#1a1a1a`) | RGB 46 (`#2e2e2e`) | RGB 60 (`#3c3c3c`) | Jade accents, purple selection glow |
 | Neutral (default) | RGB 58 (`#3a3a3a`) | RGB 78 (`#4e4e4e`) | RGB 80 (`#505050`) | Gray controls, no glow |
@@ -16,32 +16,28 @@ the default for new installations; existing saved theme choices are preserved.
 | Neutral Amethyst | RGB 58 (`#3a3a3a`) | RGB 78 (`#4e4e4e`) | RGB 80 (`#505050`) | Purple accents and glow |
 | Neutral Amber | RGB 58 (`#3a3a3a`) | RGB 78 (`#4e4e4e`) | RGB 80 (`#505050`) | Warm yellow-gold accents and glow |
 
-The Neutral color variants use Neutral’s node background and automatic title
+The Neutral color variants use Neutral’s node background and default title
 (`#4e4e4e`) with the original palette’s controls and selection styling. All
-three Nova packs include the same variants, so Eclipse’s **Link Nova themes**
+four packs include the same variants, so Eclipse’s **Link Nova themes**
 can select them together. With Eclipse’s **Theme groups** enabled, their
 group color is Neutral’s `#505050`.
 
-Each gray RGB value applies to all three channels. Automatic titles use a +20
-offset from the bundled theme's background. Custom title and background colors
-stay unchanged. Node types no longer force category colors or black backgrounds.
+New nodes use their category’s title color when it is enabled in **Shared template colors**.
+Nodes without an enabled category use **Node title**, the gray shown in the table.
 
 The palettes are JSON files in `themes/`. They style panels, searchable menus and editor windows.
-Nodes with untouched theme defaults follow the selected background and title;
-nodes with native ComfyUI controls keep those native controls.
+Selecting a theme resets Nova node colors throughout the current workflow.
+Nodes with native ComfyUI controls keep those controls.
 
-**Theme regular nodes** and **Theme groups** are separate options in the same
-Appearance settings, both off by default. Enable the first to apply the background
-and automatic title colors to untouched defaults on other nodes. Enable the second
-to match group colors to the theme. Both apply immediately, including inside subgraphs. Turning
-an option off restores the previous colors, including after saving and loading
-the workflow; manual title and background overrides remain intact.
+**Recolor manually colored nodes** temporarily overrides saved titles and backgrounds
+when loading a workflow. Turning it off restores colors that you have not reset.
+**Theme regular nodes** extends the same rule to nodes outside the four themed packs.
+**Theme groups** controls group colors separately. These options are off by default.
 
-**Link Nova themes → Link themes** keeps installed SmartLLM Nova and Smart Model
-Loader Nova packs on Eclipse's selected theme. It applies the current selection
-immediately, follows later selections and theme reloads, and stays linked across
-restarts. Linking is optional and off by default. Click **Unlink themes** to
-return to independent choices; each pack keeps its current selection.
+**Link Nova themes → Link themes** applies Eclipse Nova’s theme and manual recoloring
+preference to installed Eclipse Advanced, Smart Model Loader Nova and SmartLLM Nova.
+Edits to the active theme’s title colors also reach linked packs using that theme. The link resumes at startup. **Unlink themes** lets
+each pack make its own choices again. Each companion owns its nodes in either mode.
 
 Each pack still saves and applies its own preference through its settings control.
 A custom theme must be available under the same filename in every linked pack.
@@ -68,19 +64,18 @@ The same String Multiline editor is shown in both renderers. The remaining
 
 ## Existing workflows and colors
 
-Selecting or reloading a design updates panel controls and untouched theme
-defaults. **Custom node titles and backgrounds are preserved**, including inside
-subgraphs and after workflow reload. Float, routing and pipe nodes are no longer
-recolored according to their type.
+Choosing a design or clicking **Reset Nova node colors → Apply current theme**
+replaces custom Nova titles and backgrounds with the active palette, including
+Set/Get nodes and nodes inside subgraphs. This clears earlier manual overrides.
+The button applies to Nova. Linked packs handle theme changes through their own settings.
 
-Saved colors without an automatic-theme marker are kept as they are, including
-black and colors that happen to match a bundled palette. Existing black nodes
-can be recolored normally. Nodes without saved colors use their constructor or
-theme defaults. Node values, connections, collapsed sections and outputs are
-unchanged.
+Opening a workflow or clicking **Reload themes** keeps manual colors by default,
+including black and saved colors that happen to match a palette. Automatically
+themed nodes follow the active design. Node values, connections, collapsed
+sections and outputs stay unchanged.
 
 The chosen theme ID is saved as `node_design` in this repo's private `config.json`.
-The two optional scopes are saved as `theme_regular_nodes` and `theme_groups`.
+Manual recoloring is saved as `theme_manual_colors`. The other scopes use `theme_regular_nodes` and `theme_groups`.
 The optional theme link is saved as `link_nova_themes`.
 These preferences take precedence over browser settings at startup and apply across
 workflows. Changes are event driven: no file watcher, recurring canvas scan or
@@ -101,7 +96,7 @@ only read files. To restore a removed palette, copy its `.json.example` from
 ## Create or edit a theme
 
 Open **Settings → Eclipse Nova → Appearance → Theme editor → Edit themes**.
-Choose a theme such as Jade to load its current values. The panel includes all
+All sections start collapsed. Choose a theme such as Jade and expand the section you want to edit. The panel includes all
 template colors, opacity, shadow layers, pill radius and native control color
 scheme. Color fields have both a picker and an exact hex value. The preview
 updates as you edit; your nodes change when you save.
@@ -114,9 +109,20 @@ updates as you edit; your nodes change when you save.
 - **Revert edits** restores the values loaded in the editor. Closing or switching
   themes with unsaved changes lets you keep editing or discard the draft.
 
-The editor preserves custom node colors. Shared routing and category color fields
-remain editable for template compatibility; Eclipse does not force those colors
-onto nodes. If a theme is edited elsewhere while the panel is open, Save reports
+In **Shared template colors**, enable **Include loader title**, choose **Loader title** and
+click **Save theme**. New loaders and loaders already using automatic titles pick up
+that color. A node under **Image/Loaders** uses the Loader setting. Uncheck it to
+use the general **Node title**. **Theme regular nodes** extends this to ComfyUI’s built-in loaders.
+
+In **Eclipse Nova → Set-Get**, Mode Bridge Set and Mode Bridge Get use **Bridge title**.
+Set, Get, Get First and Get All Active use **Pipe title**.
+
+With **Link Nova themes** enabled, **Timeline title**, **Scene title** and **Audio title**
+control the respective Eclipse Advanced menus independently. Timeline and caption
+I/O nodes use **Pipe title**. Clearing a category checkbox uses **Node title**.
+Click **Apply current theme** to replace manual node colors as well.
+
+If a theme is edited elsewhere while the panel is open, Save reports
 the conflict instead of replacing the newer file. Reopen the editor to load it,
 or use Save As to keep your draft separately.
 
@@ -137,7 +143,7 @@ with its original filename; for example, `custom/jade.json` overrides
 `themes/jade.json`. The whole `themes/` folder is ignored by Git. Reads never
 rewrite theme files.
 
-The same complete JSON format works in Eclipse Nova, SML2 and SmartLLM Nova.
+The same complete JSON format works in Eclipse Nova, Eclipse Advanced, SML2 and SmartLLM Nova.
 Copy a theme into each repo where you want it available, then select it separately
 or enable **Link Nova themes**. Theme files remain local to each pack.
 
@@ -147,8 +153,8 @@ or enable **Link Nova themes**. Theme files remain local to each pack.
 | --- | --- |
 | `node.background` | Node body and panel/dialog surface |
 | `node.title` | Default automatic title color |
-| `node.routing_background` | Retained for shared theme-file compatibility; Eclipse does not force routing backgrounds |
-| `node.category_titles` | Retained for shared theme-file compatibility; Eclipse does not apply category colors |
+| `node.routing_background` | Shared template field for routing backgrounds |
+| `node.category_titles` | Automatic titles for enabled categories, using the most specific matching menu category or the Mode Bridge role |
 | `tokens.accent` | Main control accent |
 | `tokens.control-*` | Button backgrounds and borders |
 | `tokens.input-*`, `tokens.select-*` | Text fields and selectors |

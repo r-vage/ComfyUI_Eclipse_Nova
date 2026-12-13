@@ -1,10 +1,12 @@
 # Wildcard Processor
 
 `Wildcard Processor [Eclipse Nova]` combines wildcard expansion, a Result
-preview and both text/list outputs in the shared Nova panel design. Find it under
+preview and one switchable text output in the shared Nova panel design. Find it under
 **🌒 Eclipse Nova → Text**. It works in standard canvas and Nodes 2.0.
 
 This panel replaces the two former wildcard nodes.
+
+To skip this editor when loading a saved video run, connect the optional `run_after` input to a **Video Run Gate** in Eclipse Advanced. Connect **Video Run Storage → prepare** to the gate’s **generate** input. Leave the gate’s value empty. An enabled gate leaves the text unchanged. A blocked gate skips execution, including wildcard expansion.
 
 ## Panel
 
@@ -14,6 +16,7 @@ This panel replaces the two former wildcard nodes.
 | --- | --- |
 | Populate | Expand Prompt on each execution using the selected seed. Local edits update the Result preview. |
 | Fixed | Keep the displayed Result and edit it directly. Execution uses that text without expanding wildcards or applying substitutions. |
+| String / String List | Switch between a complete multiline text and one item per nonblank line. This works independently of Populate and Fixed and keeps the connection in place. |
 | Local seed | Enabled: use the Seed section and ignore `seed_input`. Disabled: use the connected seed. Disabling requires a connection. |
 | Prompt | Enter one prompt or several lines. Insert wildcard opens a searchable library and inserts at the text cursor. |
 | Reload wildcard files | Reload the library from disk and update this node's preview. The next execution uses the reloaded library. |
@@ -45,15 +48,14 @@ their normal queue policy. Seeds on unrelated Nova nodes stay unchanged, includi
 a connected Seed node ignored by Local seed. ComfyUI's selected-node Run command
 uses the same scoped handling.
 
-## Connections and outputs
+## Connections and output modes
 
 | Socket | Use |
 | --- | --- |
 | `wildcard_text` input | Overrides Prompt in Populate mode, including an empty string. |
 | `substitutions` input | Accepts text or a string list of quoted assignments. All entries form one set, applied before wildcard expansion. |
 | `seed_input` input | Supplies the seed when Local seed is disabled. |
-| `string` output | The complete processed text, preserving spacing, blank lines and line endings. |
-| `list` output | One item per non-empty line, preserving the spacing within each retained line. |
+| `string` output | String preserves spacing, blank lines and line endings. String List preserves the spacing within each retained line. |
 
 Connected values are resolved during execution. Result therefore shows the last
 run for these inputs; it does not guess values from upstream widgets. Each node
@@ -61,16 +63,20 @@ has independent text, seed and preview state. Creating nodes or reloading a
 workflow does not trigger preview requests; editing or explicitly refreshing
 does. No canvas polling is used.
 
-An entirely blank prompt returns an empty string and a list containing one empty
-string (`[""]`). This keeps downstream mapping, including Merge Strings, working.
+String List sends an entirely blank prompt as one empty item (`[""]`). This keeps downstream mapping, including Merge Strings, working.
+
+Nova reconnects both older outputs to `string` when you open a workflow.
+Using just the old list output selects **String List**. Using just the string
+output selects **String**. When both were connected, all links share the saved
+mode, which defaults to **String**. Save the workflow to keep the new wiring.
 
 The entire prompt is expanded with one continuous seeded random sequence, then
 split into list items. Blank lines do not restart the seed.
 
 ## Substitutions and wildcard syntax
 
-Connect either `string` or `string_list` from **String Multiline**. Assignments
-can share a line with commas:
+Connect `string` from **String Multiline** to `substitutions`. Both output modes
+accept assignments separated by commas on the same line.
 
 ```text
 SUBJECT:"a traveler", SETTING:"{forest|coast}"
@@ -83,7 +89,7 @@ SUBJECT:"a traveler"
 SETTING:"{forest|coast}"
 ```
 
-Both outputs support either layout, including a mix of commas and line breaks.
+Both modes support either layout, including a mix of commas and line breaks.
 List entries are joined with line breaks into one substitution set, shared by
 all connected prompts. Prompt and seed lists still process item by item, repeating
 the last value of the shorter list. An empty substitution list leaves the prompt
@@ -191,9 +197,9 @@ After adding or changing wildcard files, use **Reload wildcard files** in the Pr
 
 ## H3 scene directions
 
-Write one complete scene direction per line. Connect the Wildcard Processor’s `list` output to `scene_prompts` on **Video Timeline Planner**. Blank lines are skipped. Wrapping a long line in the editor keeps it as one entry. Use `string` when a downstream node needs the full multiline block.
+Write one complete scene direction per line. Choose **String List** and connect the Wildcard Processor’s `string` output to `scene_prompts` on **Video Timeline Planner** in Eclipse Advanced. Blank lines are skipped. Wrapping a long line in the editor keeps it as one entry. Use **String** to send a full lyric sheet to a Smart LM Prompt Pipe or Prepare H3 Lyric Storyboard.
 
-With explicit cut times, supply one entry for the opening and one for each following scene. If `analysis_opening` supplies the opening separately, begin the list with the second scene. A render split inside a scene keeps that scene’s direction. [Video timeline timing and prompt review](Video_Timeline.md)
+With explicit cut times, supply one entry for the opening and one for each following scene. If `analysis_opening` supplies the opening separately, begin the list with the second scene. A render split inside a scene keeps that scene’s direction.
 
 ## Troubleshooting
 

@@ -4,6 +4,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, nullcontext
 from itertools import islice
+from typing import Protocol, runtime_checkable
 
 import torch
 from comfy import model_management, utils
@@ -12,7 +13,6 @@ from PIL import Image, ImageEnhance, ImageFilter
 
 from . import image_adjustment_effects as effects
 from .cache_artifacts import record_artifacts
-from .frame_timeline import FrameTimeline, append_frames
 from .image_adjustments_configuration import (
     EXTERNAL_FACTOR,
     group_defaults,
@@ -31,6 +31,20 @@ from .image_helpers import (
 from .image_resampling import check_resize_memory, resize_image
 from .image_soften import _pad, soften
 from .resolution_sizing import require_number
+
+TIMELINE_TYPE = "ECLIPSE_FRAME_TIMELINE"
+
+
+@runtime_checkable
+class FrameTimeline(Protocol):
+    """The timeline owner writes exact chunks and preserves their generation seeds."""
+    width: int
+    height: int
+    channels: int
+
+    def __iter__(self): ...
+    def __len__(self): ...
+    def with_transformed_frames(self, frames, batch_size): ...
 
 
 def target_dimensions(original, settings, external=None):
@@ -130,7 +144,7 @@ def _rgb(image):
 
 
 def _model_backend(path, sizes):
-    from .video_upscale import PyTorchUpscaler
+    from .image_upscale import PyTorchUpscaler
 
     return PyTorchUpscaler(path, max(w for w, _, _ in sizes), max(h for _, h, _ in sizes), 1, "auto", 512)
 
@@ -242,22 +256,8 @@ def _adjust_media(media, config, image_ref, external, limit):
         return media
     if isinstance(media, FrameTimeline):
         sizes = [(media.width, media.height, media.channels)]
-        result = None
-        try:
-            with closing(_adjusted_frames(media, len(media), sizes, config, image_ref, external, limit)) as frames:
-                for chunk in media.chunks:
-                    remaining = chunk.count
-                    while remaining:
-                        count = min(remaining, limit)
-                        pixels = next(frames) if count == 1 else torch.cat(list(islice(frames, count)))
-                        result = append_frames(pixels, media.fps, result, generation_seed=chunk.seed)
-                        del pixels
-                        remaining -= count
-        except BaseException:
-            if result is not None:
-                for chunk in result.chunks:
-                    chunk.owner.cleanup()
-            raise
+        with closing(_adjusted_frames(media, len(media), sizes, config, image_ref, external, limit)) as frames:
+            result = media.with_transformed_frames(frames, limit)
         record_artifacts(result, (chunk.path for chunk in result.chunks))
         return result
 

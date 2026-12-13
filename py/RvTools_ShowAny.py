@@ -1,17 +1,10 @@
-#
-
 import json
-from typing import List, Dict, Any
 
 from comfy_api.latest import io  # type: ignore
 from ..core import CATEGORY
-from ..core.logger import log
-
-_LOG_PREFIX = "ShowAny"
 
 try:
     import torch  # type: ignore
-    import numpy as np
 
     TORCH_AVAILABLE = True
 except ImportError:
@@ -42,7 +35,6 @@ class RvTools_ShowAny(io.ComfyNode):
 
     @classmethod
     def execute(cls, **kwargs):
-        tag = f"{_LOG_PREFIX}"
         # Convert any input to displayable text format.
         # Handles strings, numbers, lists, dicts, tensors, and other objects.
         original_values = []  # Keep original values for pass-through
@@ -50,7 +42,6 @@ class RvTools_ShowAny(io.ComfyNode):
 
         if "anything" in kwargs:
             anything_val = kwargs["anything"]
-            # log.debug(tag, f"Input: anything={log.format_value(anything_val)}")
             for val in anything_val:
                 # Always store the original value for output
                 original_values.append(val)
@@ -99,7 +90,7 @@ class RvTools_ShowAny(io.ComfyNode):
                         except (TypeError, ValueError):
                             # If JSON serialization fails, use string representation
                             display_values.append(str(val))
-                except Exception as e:
+                except Exception:
                     # Fallback to type name for display
                     display_values.append(f"<{type(val).__name__}>")
 
@@ -114,6 +105,5 @@ class RvTools_ShowAny(io.ComfyNode):
         # Build UI response
         ui_response = {"text": string_values}
 
-        # log.debug(tag, f"Output: text={string_values}")
         # Return original values for pass-through, display strings for UI
         return io.NodeOutput(original_values, ui=ui_response)

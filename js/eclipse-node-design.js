@@ -15,7 +15,8 @@ const design = createNodeDesign({ app, api, settingId: DESIGN_SETTING,
     category: ['Eclipse Nova', 'Appearance'], route: '/eclipse-nova', prefix: '--en-',
     dataset: 'eclipseNovaDesign', suffix: ' [Eclipse Nova]', scopeControls: true,
     notice: message => showEclipseToast('Eclipse Nova design', message),
-    onDesignApplied: id => themeLink.setTheme(id),
+    excludeNode: themeLink.isCompanionNode,
+    onDesignApplied: themeLink.setTheme,
 });
 export const { applyNodeDesign, applyGraphDesign, applyDesign } = design;
 app.registerExtension({

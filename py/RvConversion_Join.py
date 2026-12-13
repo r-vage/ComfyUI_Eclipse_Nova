@@ -1,7 +1,6 @@
 import re
 
 import torch  # type: ignore
-import torchaudio  # type: ignore
 from comfy_api.latest import io  # type: ignore
 
 from ..core import CATEGORY
@@ -120,7 +119,14 @@ def _join_audio(inputs):
                 f"Audio input #{index} has {channels} channels; expected 1 or {target_channels}."
             )
         if sample_rate != target_sample_rate:
-            waveform = torchaudio.functional.resample(
+            try:
+                from torchaudio.functional import resample
+            except (ImportError, OSError, RuntimeError) as error:
+                raise RuntimeError(
+                    "Join requires torchaudio for different sample rates. "
+                    "Install torchaudio matching your PyTorch build or supply audio at the same rate."
+                ) from error
+            waveform = resample(
                 waveform, sample_rate, target_sample_rate
             )
         waveform = waveform.to(device=reference.device, dtype=reference.dtype)

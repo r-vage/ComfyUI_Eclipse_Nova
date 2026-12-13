@@ -14,9 +14,6 @@ from PIL import Image  # type: ignore
 from comfy_api.latest import io  # type: ignore
 
 from ..core import CATEGORY
-from ..core.logger import log
-
-_LOG_PREFIX = "SEGSPreviewSimple"
 
 # Class-level state
 _output_dir = folder_paths.get_temp_directory()

@@ -4,16 +4,24 @@ from pathlib import Path
 
 import folder_paths
 
+_BUNDLED_DIR = Path(__file__).resolve().parent.parent / "fonts"
+_BUNDLED_FONTS = (
+    "Allura-Regular.ttf",
+    "Oswald-Bold.ttf",
+    "Roboto-Regular.ttf",
+    "ShareTechMono-Regular.ttf",
+)
+
 
 def ensure_font_dir():
     directory = Path(folder_paths.models_dir) / "fonts"
     directory.mkdir(parents=True, exist_ok=True)
-    if not any(p.suffix.lower() in (".ttf", ".otf") for p in directory.iterdir()):
-        for source in (Path(__file__).resolve().parent.parent / "fonts").iterdir():
-            if source.suffix.lower() in (".ttf", ".otf"):
-                target = directory / source.name
-                if not target.exists():
-                    shutil.copy2(source, target)
+    if not any(p.is_file() and p.suffix.lower() in (".ttf", ".otf") for p in directory.iterdir()):
+        for name in _BUNDLED_FONTS:
+            source = _BUNDLED_DIR / name
+            target = directory / name
+            if source.is_file() and not target.exists() and not target.is_symlink():
+                shutil.copy2(source, target)
     return directory
 
 
@@ -30,50 +38,7 @@ def default_font():
     return next((n for n in names if n.lower() == "roboto-regular.ttf"), names[0])
 
 
-def default_caption_font():
-    return next(
-        (name for name in get_font_list() if name.lower() == "quicksand-bold.ttf"),
-        None,
-    ) or default_font()
-
-
 def get_font_path(name):
     if Path(name).name != name:
         raise ValueError("Select a font filename from models/fonts.")
     return str(Path(folder_paths.models_dir) / "fonts" / name)
-
-
-def caption_font(name, size, text):
-    from PIL import ImageFont, features
-
-    try:
-        from fontTools.ttLib import TTFont
-    except ImportError as exc:
-        raise RuntimeError(
-            "Lyric captions require fonttools for glyph validation."
-        ) from exc
-    path = get_font_path(name)
-    if not Path(path).is_file():
-        raise ValueError(f"Missing font: {name}. Add a TTF/OTF font to models/fonts.")
-    with TTFont(path) as font:
-        cmap = font.getBestCmap() or {}
-        import unicodedata
-
-        missing = sorted(
-            {
-                ord(c)
-                for c in text
-                if not c.isspace()
-                and unicodedata.category(c) != "Cf"
-                and ord(c) not in cmap
-            }
-        )
-    if missing:
-        raise ValueError(
-            "Font lacks required glyphs: " + ", ".join(f"U+{c:04X}" for c in missing)
-        )
-    if not features.check("raqm"):
-        raise RuntimeError(
-            "Lyric captions require Pillow with RAQM for multilingual shaping."
-        )
-    return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.RAQM)

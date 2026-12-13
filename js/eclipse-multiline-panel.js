@@ -2,6 +2,7 @@
 import { app } from './comfy/index.js';
 import { ConfigurationPanel } from './eclipse-configuration-panel.js';
 import { element, button, ensurePanelStyle } from './eclipse-panel-controls.js';
+import { migrateTextOutputs, textOutputButton, textOutputLabel } from './eclipse-text-output.js';
 import { TextFieldSizes } from './eclipse-panel-text-layout.js';
 import { runActions } from './eclipse-panel-run.js';
 import { NODE_ID, WIDGET_TYPE, EDITOR_KEY, MultilineState } from './eclipse-multiline-state.js';
@@ -34,9 +35,13 @@ class MultilineForm {
         const disclosure = button('', 'Options', () => this.controller.edit(state => { state.editor.collapsed = !state.editor.collapsed; }));
         disclosure.className = 'en-panel-disclosure'; disclosure.setAttribute('aria-expanded', String(!collapsed));
         disclosure.append(element('span', '', collapsed ? '▸' : '▾'), element('span', 'en-panel-bar-label', 'Options:'));
-        if (collapsed) disclosure.append(element('span', 'en-panel-summary', [wrap ? 'Wrap' : 'Wrap off', `Filter ${filtering ? 'on' : 'off'}`, state.config.preview ? 'Preview' : '', state.config.stop ? 'Stop' : 'Stop off'].filter(Boolean).join(' · ')));
+        if (collapsed) disclosure.append(element('span', 'en-panel-summary', [
+            textOutputLabel(state.config.as_list), wrap ? 'Wrap' : 'Wrap off', `Filter ${filtering ? 'on' : 'off'}`,
+            state.config.preview ? 'Preview' : '', state.config.stop ? 'Stop' : 'Stop off',
+        ].filter(Boolean).join(' · ')));
         bar.append(disclosure);
         if (!collapsed) {
+            bar.append(textOutputButton(this.controller));
             const toggle = button('Wrap', 'Wrap long lines', () => this.controller.edit(state => { state.editor.wrap = !state.editor.wrap; }));
             toggle.title = 'Wrap long lines visually. Text and list items stay unchanged.';
             toggle.setAttribute('aria-pressed', String(wrap)); bar.append(toggle);
@@ -55,8 +60,9 @@ class MultilineForm {
                 state.config.preview = true; state.editor.resultOpen = true;
             });
         } }));
-        this.text.placeholder = filtering ? 'Enter removal patterns, separated by commas or newlines…' : 'Enter text…';
-        this.text.title = filtering ? 'Filter patterns for the connected input_string. Example: *hair removes long hair or long_hair. Both outputs contain the filtered prompt.' : 'Text to output, with an optional connected prefix.';
+        this.text.placeholder = filtering ? 'Enter removal patterns, separated by commas or newlines…'
+            : state.config.as_list ? 'Enter one item per line…' : 'Enter text…';
+        this.text.title = filtering ? 'Filter the connected input_string before formatting the result. The pattern *hair removes long hair or long_hair.' : 'Text to output, with an optional connected prefix.';
         this.text.wrap = wrap ? 'soft' : 'off';
         this.result.wrap = this.text.wrap;
         if (this.text.value !== state.config.text) this.text.value = state.config.text;
@@ -94,7 +100,7 @@ class MultilineForm {
         const note = this.controller.root.querySelector('[role="status"]');
         if (note) note.textContent = connected
             ? state.editor.preview ? 'Last run · connected inputs update when the workflow runs.' : 'Run the workflow to preview connected input.'
-            : state.config.filter ? 'Connect input_string to filter a prompt.' : 'Preview of the full string output.';
+            : state.config.filter ? 'Connect input_string to filter a prompt.' : 'Preview of the complete text.';
     }
     executed(output) {
         const results = output?.eclipse_multiline;
@@ -110,6 +116,7 @@ class MultilineForm {
 
 app.registerExtension({
     name: 'EclipseNova.MultilinePanel',
+    beforeConfigureGraph(workflow) { migrateTextOutputs(workflow, NODE_ID, 'string_list'); },
     setup() { ensurePanelStyle(); },
     getCustomWidgets() {
         return { [WIDGET_TYPE](node, name, inputData) {

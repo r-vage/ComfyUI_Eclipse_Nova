@@ -105,18 +105,6 @@ export function clearImageBrowserThumbnailCache() {
     _thumbnailCache.clear();
 }
 
-export function getImageBrowserThumbnailCacheState() {
-    return [..._thumbnailCache.values()].map((entry) => ({
-        key: entry.key,
-        source: entry.source,
-        filename: entry.filename,
-        objectURL: entry.objectURL,
-        width: entry.width,
-        height: entry.height,
-        pending: !!entry.promise,
-    }));
-}
-
 function thumbnailAspect(filename, source) {
     const entry = _thumbnailCache.get(canonicalThumbnailKey(source, filename));
     return entry?.width > 0 && entry?.height > 0 ? entry.width / entry.height : null;

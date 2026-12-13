@@ -15,7 +15,6 @@ class TEXTS(Enum):
 
 class CATEGORY(Enum):
     MAIN = "🌒 Eclipse Nova"
-    CHARACTER = "/ Character"
     CONDITIONING = "/ Conditioning"
     CONVERSION = "/ Conversion"
     LOADER = "/ Loader"
@@ -36,15 +35,6 @@ class CATEGORY(Enum):
     TOOLS = "/ Tools"
     TEXT = "/ Text"
     DANBOORU = "/ Danbooru"
-    VIDEO = "/ Video"
-    VIDEO_TIMELINE = "/ Video/Timeline"
-    VIDEO_SCENE = "/ Video/Scene"
-    VIDEO_RUNS = "/ Video/Runs & Loops"
-    VIDEO_CAPTIONS = "/ Video/Captions"
-    VIDEO_GUIDANCE = "/ Video/Guidance"
-    MINIMAX = "/ Video/MiniMax"
-    VIDEO_WAN = "/ Video/WAN"
-    AUDIO = "/ Audio"
     SAMPLER = "/ Sampler"
     TESTS = "/ _for Testing"
 

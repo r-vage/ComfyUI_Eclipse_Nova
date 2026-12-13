@@ -7,7 +7,6 @@ import math
 from comfy_api.latest import io
 
 from .devices import DEVICE_OPTIONS, DEVICE_TIP, device_selection
-from .image_effects import STYLE_DEFAULTS
 from .operation_panel_layouts import CHOICE_LABELS, LABELS, LAYOUTS
 
 WIDGET_TYPE = "ECLIPSE_NOVA_OPERATION"
@@ -82,17 +81,6 @@ def validate_configuration(raw, spec):
         config = json.loads(raw)
     except (ValueError, RecursionError) as error:
         raise ValueError("Invalid configuration JSON.") from error
-    if (spec["kind"] == "image_timeline" and isinstance(config, dict)
-            and config.get("version") == 1 and config.get("kind") == "image_timeline"
-            and isinstance(config.get("parameters"), dict)):
-        for key, default in STYLE_DEFAULTS.items():
-            config["parameters"].setdefault(key, default)
-    if (spec["kind"] == "transcribe" and isinstance(config, dict)
-            and config.get("version") == 1 and config.get("kind") == "transcribe"
-            and isinstance(config.get("parameters"), dict)):
-        for key, default in (("stop", False), ("word_timing", "whisper")):
-            if key in spec["fields"]:
-                config["parameters"].setdefault(key, default)
     if (not isinstance(config, dict) or set(config) != {"version", "kind", "parameters"}
             or type(config["version"]) is not int or config["version"] != 1 or config["kind"] != spec["kind"]
             or not isinstance(config["parameters"], dict) or set(config["parameters"]) != set(spec["fields"])):
@@ -162,10 +150,3 @@ class OperationPanel:
         if report and isinstance(result.result[report["index"]], str):
             result.ui = {**(result.ui or {}), "eclipse_operation_result": [result.result[report["index"]]]}
         return result
-
-
-class FingerprintedOperationPanel(OperationPanel):
-    @classmethod
-    def fingerprint_inputs(cls, configuration, **inputs):
-        params = cls._panel_parameters(configuration, inputs)
-        return cls.fingerprint_operation(**inputs, **params)

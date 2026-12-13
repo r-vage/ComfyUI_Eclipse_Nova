@@ -354,7 +354,6 @@ app.registerExtension({
             canvas = app.canvas;
             constructor(title) {
                 super(title);
-                this.color = '#000000';
                 this.bgcolor = '#000000';
                 if (!this.properties) {
                     this.properties = {
@@ -649,7 +648,6 @@ app.registerExtension({
             canvas = app.canvas;
             constructor(title) {
                 super(title);
-                this.color = '#000000';
                 this.bgcolor = '#000000';
                 if (!this.properties) {
                     this.properties = {};

@@ -2,6 +2,7 @@
 import { app, api } from './comfy/index.js';
 import { ConfigurationPanel } from './eclipse-configuration-panel.js';
 import { ensurePanelStyle } from './eclipse-panel-controls.js';
+import { migrateTextOutputs } from './eclipse-text-output.js';
 import { validSeed } from './eclipse-panel-seed.js';
 import { installSeedQueueHook } from './eclipse-panel-seed-queue.js';
 import { NODE_ID, WIDGET_TYPE, EDITOR_KEY, WildcardState } from './eclipse-wildcard-state.js';
@@ -28,8 +29,10 @@ class WildcardPanel extends ConfigurationPanel {
     }
     cancelPreview() { this.previewer?.cancel(); this.pickerGeneration = (this.pickerGeneration ?? 0) + 1; }
     edit(fn, render = true) {
-        const before = this.state.value(); super.edit(fn, render);
-        if (before !== this.state.value()) this.preview();
+        const before = this.state.value(), asList = this.state.config.as_list;
+        super.edit(fn, render);
+        // Changing how a result is delivered must preserve the last run, including its seed.
+        if (asList === this.state.config.as_list && before !== this.state.value()) this.preview();
     }
     editQueuedSeed(fn) {
         // Advancing the next seed must not overwrite the just-executed result
@@ -103,6 +106,7 @@ class WildcardPanel extends ConfigurationPanel {
 
 app.registerExtension({
     name: 'EclipseNova.WildcardListPanel',
+    beforeConfigureGraph(workflow) { migrateTextOutputs(workflow, NODE_ID, 'list'); },
     setup() {
         ensurePanelStyle();
         installSeedQueueHook(api, app, controllers, { nodeId: NODE_ID, editorKey: EDITOR_KEY, usesSeed: config => config.mode === 'populate' });

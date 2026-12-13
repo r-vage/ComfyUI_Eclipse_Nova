@@ -1,4 +1,4 @@
-# Shared overlap transitions for batches and streamed still-image timelines.
+# Shared overlap transitions for image batches.
 import math
 
 import torch
@@ -16,18 +16,9 @@ MORPH_TOOLTIP = (
     "Morph: warp both images using bidirectional optical flow, then blend them. "
     "CPU motion estimation uses OpenCV already included with Eclipse; no model download. "
     "Best with similar framing and poses; unrelated images can stretch or ghost. "
-    "Slower than a crossfade. The timeline reuses motion for the entire transition."
+    "Slower than a crossfade. Use shorter overlaps for faster processing."
 )
-BLEND_TOOLTIPS = {**EFFECT_TOOLTIPS, "morph": MORPH_TOOLTIP}
 BLEND_TOOLTIP = " ".join(EFFECT_TOOLTIPS.values()) + " " + MORPH_TOOLTIP
-
-
-def validate_blend(mode, duration, *, inherit=False):
-    choices = ("cut", *BLEND_MODES, *(("inherit",) if inherit else ()))
-    if not isinstance(mode, str) or mode not in choices:
-        raise ValueError("Select a supported blend mode.")
-    if type(duration) not in (int, float) or not math.isfinite(duration) or not 0 <= duration <= 60:
-        raise ValueError("Blend duration must be between 0 and 60 seconds.")
 
 
 def resolve_blend_mode(mode):
@@ -56,17 +47,6 @@ def pyramid_blend(src, dst, alpha, levels=4):
     for band in reversed(bands[:-1]):
         result = F.interpolate(result, size=band.shape[2:], mode="bilinear", align_corners=False) + band
     return result.permute(0, 2, 3, 1).to(src.dtype)
-
-
-def prepare_blend(src, dst, mode, *, generator=None):
-    # A still-image transition reuses the same flow at every progress value.
-    if mode == "morph":
-        from .image_morph import MorphPair
-        if src.ndim != 4 or dst.ndim != 4 or src.shape[0] != 1 or dst.shape[0] != 1:
-            raise ValueError("Prepare one image pair for a timeline morph.")
-        pair = MorphPair(src[0], dst[0])
-        return lambda alpha: pair.frame(alpha.item()).unsqueeze(0)
-    return lambda alpha: blend_frames(src, dst, alpha, mode, generator=generator)
 
 
 def blend_frames(src, dst, alpha, mode, *, generator=None):

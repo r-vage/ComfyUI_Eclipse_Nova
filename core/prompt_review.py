@@ -54,7 +54,11 @@ def prepare_review(prompts, first_prompt, config):
     if has_first and (not isinstance(first_prompt, list) or len(first_prompt) != 1):
         raise ValueError("Connect exactly one first prompt; connect prompt lists to prompts.")
     originals = validate_texts((first_prompt if has_first else []) + prompts)
-    source = hashlib.sha256(json.dumps([has_first, originals], ensure_ascii=False).encode("utf-8")).hexdigest()
+    signature = [has_first, originals]
+    assignments = [getattr(item, "story_image_source", None) for item in originals]
+    if any(item is not None for item in assignments):
+        signature.append(assignments)
+    source = hashlib.sha256(json.dumps(signature, ensure_ascii=False).encode("utf-8")).hexdigest()
     # Pause controls the review gate. Explicit edits apply in either mode, but
     # only to the exact source and list layout the user saw in the editor.
     edits = config["edits"] if config["source"] == source else originals
@@ -64,8 +68,23 @@ def prepare_review(prompts, first_prompt, config):
     return {"source": source, "has_first": has_first, "originals": originals, "texts": list(edits)}
 
 
+class ReviewedClip(str):
+    """Preserve the public still assignment when a browser edit returns plain text."""
+
+    def __new__(cls, text, source):
+        result = super().__new__(cls, text)
+        result.story_image_source = source
+        return result
+
+    def __getnewargs__(self):
+        return str(self), self.story_image_source
+
+
 def outputs(packet):
-    texts = packet["texts"]
+    texts = []
+    for original, text in zip(packet["originals"], packet["texts"], strict=True):
+        source = getattr(original, "story_image_source", None)
+        texts.append(ReviewedClip(text, source) if source is not None else text)
     first = texts[0] if packet["has_first"] else ""
     prompts = texts[1:] if packet["has_first"] else texts
     return list(prompts), first

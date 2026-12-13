@@ -16,14 +16,9 @@ field to select every line. Double-click a number or seed to select its full val
 
 | Area | Nodes |
 | --- | --- |
-| Image batches | Batch Slice; Image Batch Strip; Image Batch Extend With Overlap; Image Batch Extend With RIFE |
 | Image dimensions and tiles | Image Align Size; Inset & Crop; Tile Split; Tile Assembly; Tile Decode & Assembly; Resolution Scale |
 | Masks and conditioning | Mask to SEGS; SEGS Preview Simple; ControlNet Set Union Types (Flux) |
-| Audio | Loop Align Silence; Loop Calculator (Audio); Transcribe Audio |
-| Video and timing | Video Frame Consistency; Upscale Video; Trim to Shortest; Loop Calculator; Keep Calculator; RIFE Multiplier |
-| Frame timelines | Decode and Append Timeline; Trim Frame Timeline |
-| WAN conditioning | WAN LipSync Conditioning |
-| Text and annotations | Replace String; String from List; Indices to List; Shot Plan Slice; Markdown Note |
+| Text and annotations | Replace String; String from List; Indices to List; Markdown Note |
 | Paths and filenames | Add Folder; Add Filename Prefix |
 
 Routing, pipe, primitive-value and dynamic-input nodes retain their current
@@ -37,9 +32,9 @@ cannot be converted into sockets. A connected non-`None` value takes priority;
 disconnecting it restores use of the saved local value. Zero, `False` and empty
 text count as supplied values, subject to the setting's normal bounds.
 
-The inputs cover frame rates and loop counts, frame ranges, image and tile
+The inputs cover image and tile
 dimensions, mask settings, selected text and filename values. Use these inputs
-to share settings across character, image and video branches.
+to share settings across image and text branches.
 Other data sockets and output contracts stay the same, including list outputs.
 
 Connected controls show an **input** indication. If a connected mode decides
@@ -50,22 +45,14 @@ mode is resolved during execution.
 
 - **Image Align Size:** Crop, Pad and Resize share one mode bar. Padding and
   interpolation controls appear for the corresponding mode.
-- **RIFE extension:** Interpolation settings appear after choosing a RIFE model.
-  Selecting `none` retains the existing transition without RIFE inference.
-- **Video Frame Consistency:** Include buttons control colour normalization,
-  histogram matching, luminance, temporal smoothing and sharpening. Each feature
-  exposes its relevant settings.
-- **Upscale Video:** Model selection refreshes when opened. Output size and
-  Processing have separate sections; custom dimensions retain connected overrides.
-- **Transcribe Audio, Loop Align Silence and Upscale Video:** A collapsed result
-  section displays the last transcript or report after execution. Opening another
-  section does not erase it.
 - **SEGS Preview Simple:** Segment images use a resizable DOM preview that keeps
   their aspect ratio. The first output, SEGS, passes the input through unchanged;
   connect it to downstream processing to include the preview in that execution
   branch. IMAGE is the second output and contains the masked segment images.
-- **Markdown Note:** Edit Markdown, then select Preview. Double-click rendered
-  text to edit it again. The note remains a workflow annotation and does not execute.
+- **Markdown Note** uses the full panel for text. Double-click anywhere in the
+  preview or focus it and press Enter to edit. Click outside or press Escape to
+  preview your changes. The workflow saves the note and its size. The note
+  stays out of execution.
 
 Panels update on edits, connections and normal lifecycle events. They do not poll
 for settings or inspect the entire canvas during rendering. Model execution and

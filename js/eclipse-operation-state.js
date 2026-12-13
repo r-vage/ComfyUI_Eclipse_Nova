@@ -13,18 +13,6 @@ export class OperationState {
         this.spec = clone(spec); this.editor = clone(editor);
         const c = this.config;
         if (c?.parameters && spec.fields.device && ['auto', 'cuda', 'gpu', 'mps'].includes(c.parameters.device)) c.parameters.device = 'default';
-        if (spec.kind === 'image_timeline' && c?.version === 1 && c.kind === spec.kind
-            && c.parameters && typeof c.parameters === 'object' && !Array.isArray(c.parameters)) {
-            for (const key of ['style', 'style_strength', 'style_period']) {
-                if (spec.fields[key] && !Object.hasOwn(c.parameters, key)) c.parameters[key] = spec.fields[key].default;
-            }
-        }
-        if (spec.kind === 'transcribe' && c?.version === 1 && c.kind === spec.kind
-            && c.parameters && typeof c.parameters === 'object' && !Array.isArray(c.parameters)) {
-            for (const [key, value] of [['stop', false], ['word_timing', 'whisper']]) {
-                if (Object.hasOwn(spec.fields, key) && !Object.hasOwn(c.parameters, key)) c.parameters[key] = value;
-            }
-        }
         if (!hasFields(c, ['version', 'kind', 'parameters']) || c.version !== 1 || c.kind !== spec.kind
             || !hasFields(c.parameters, Object.keys(spec.fields))
             || Object.entries(spec.fields).some(([key, field]) => {

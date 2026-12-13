@@ -171,16 +171,6 @@ const NODE_CONFIGS = {
         prefix: 'string',
         max: 20
     },
-    RvImage_LoopImageSelector: {
-        type: 'IMAGE',
-        prefix: 'image',
-        max: MAX_SLOTS
-    },
-    'Loop Image Selector [Eclipse Nova]': {
-        type: 'IMAGE',
-        prefix: 'image',
-        max: MAX_SLOTS
-    },
 };
 app.registerExtension({
     name: 'EclipseNova.DynamicInputs',

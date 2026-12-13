@@ -124,7 +124,7 @@ def _read_json_object_unlocked(path: Path, default: JsonObject | None) -> JsonOb
             data = json.load(json_file)
     except FileNotFoundError:
         data = {} if default is None else copy.deepcopy(default)
-    except (OSError, json.JSONDecodeError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise JsonStoreError(f"Could not read JSON object '{path}': {error}") from error
 
     if not isinstance(data, dict):

@@ -7,7 +7,7 @@ from .json_store import JsonStoreError, update_json_object
 from .logger import log
 
 
-def _copy_missing_example(source: Path, target: Path, root: Path) -> bool:
+def copy_missing_example(source: Path, target: Path, root: Path) -> bool:
     # Do not follow user-directory symlinks or replace an existing destination.
     parent = root
     for part in target.relative_to(root).parent.parts:
@@ -72,7 +72,7 @@ def extract_defaults_once(
             if key in completed:
                 continue
             try:
-                copied += _copy_missing_example(example, root / key, root)
+                copied += copy_missing_example(example, root / key, root)
             except OSError as error:
                 log.warning(log_prefix, f"Could not extract '{key}': {error}")
                 continue
@@ -82,7 +82,7 @@ def extract_defaults_once(
 
     try:
         update_json_object(marker, install, default={})
-    except (JsonStoreError, OSError) as error:
+    except (JsonStoreError, OSError, UnicodeError, RecursionError) as error:
         log.warning(log_prefix, f"Could not record {label} extraction: {error}")
     if copied:
         log.msg(log_prefix, f"Extracted {copied} {label} default file(s)")

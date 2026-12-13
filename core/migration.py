@@ -10,15 +10,15 @@ import json
 import os
 import platform
 import shutil
-from typing import Dict
+import tempfile
+from pathlib import Path
 
-from .default_files import extract_defaults_once
+from .default_files import copy_missing_example, extract_defaults_once
 from .json_store import JsonStoreError, read_json_object, update_json_object
 from .logger import log
 from .theme_defaults import extract_theme_defaults
 
 _LOG_PREFIX = "Migration"
-_MIGRATED_MARKER = ".migrated"
 _MANIFEST_FILE = ".manifest.json"
 _COMPANION_MARKER_VERSION = 2
 _SMART_MODEL_LOADER_KEYS = {
@@ -45,46 +45,13 @@ _REMOVED_ECLIPSE_KEYS = {
 # ============================================================================
 
 
-def _file_hash(path: str) -> str:
+def _file_hash(path: Path) -> str:
     # Compute SHA-256 hash of a file's contents.
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
-
-
-# ============================================================================
-# Manifest (hash tracking for smart updates)
-# ============================================================================
-
-
-def _load_manifest(defaults_dir: str) -> Dict[str, str]:
-    # Load the manifest that tracks which .example hash was last extracted.
-    # Returns dict mapping relative path (without .example) → hash string.
-    manifest_path = os.path.join(defaults_dir, _MANIFEST_FILE)
-    if not os.path.isfile(manifest_path):
-        return {}
-    try:
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
-def _save_manifest(defaults_dir: str, manifest: Dict[str, str]) -> None:
-    # Save the manifest file. Entries are sorted for stable diffs.
-    manifest_path = os.path.join(defaults_dir, _MANIFEST_FILE)
-    try:
-        with open(manifest_path, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2, sort_keys=True)
-    except OSError as e:
-        log.warning(_LOG_PREFIX, f"Could not save manifest: {e}")
-
-
-# ============================================================================
-# .example file extraction (with smart update support)
-# ============================================================================
 
 
 def extract_all_example_files(repo_root: str) -> int:
@@ -98,7 +65,7 @@ def extract_all_example_files(repo_root: str) -> int:
     #   .defaults/presets/samplers/*.json.example → presets/samplers/*.json (once)
     #
     # Smart update behavior:
-    #   - New files (target doesn't exist) → extract and record hash
+    #   - New examples → install once and remember intentional deletions
     #   - Updated .example (hash changed) + unmodified target → auto-update
     #   - Updated .example + user-modified target → skip (preserve edits)
     #   - Unchanged .example → skip
@@ -109,7 +76,7 @@ def extract_all_example_files(repo_root: str) -> int:
     # Returns:
     #     Total number of files extracted or updated
     defaults_path = os.path.join(repo_root, ".defaults")
-    if not os.path.isdir(defaults_path):
+    if os.path.islink(defaults_path) or not os.path.isdir(defaults_path):
         return 0
 
     _hide_on_windows(defaults_path)
@@ -145,124 +112,79 @@ def _hide_on_windows(path: str) -> None:
         pass
 
 
-def _extract_defaults_dir(defaults_dir: str, output_dir: str) -> tuple:
-    # Extract and smart-update .example files from a .defaults/ directory.
-    # Walks recursively, preserving subdirectory structure.
-    # Strips the .example suffix to create the usable file.
-    #
-    # Smart update logic per file:
-    #   1. Target doesn't exist → extract, record hash in manifest
-    #   2. Target exists, no manifest entry → record current .example hash
-    #      (assume user has the file, don't overwrite — backward compat for
-    #      users who installed before the manifest existed)
-    #   3. Target exists, manifest entry matches current .example hash →
-    #      no update needed (skip)
-    #   4. Target exists, manifest entry differs from current .example hash →
-    #      .example was updated (developer pushed changes):
-    #      a. Target hash matches OLD manifest hash → user didn't modify →
-    #         safe to auto-update
-    #      b. Target hash differs from OLD manifest hash → user modified →
-    #         skip (preserve their edits)
-    #
-    # Args:
-    #     defaults_dir: The .defaults/ directory containing .example files
-    #     output_dir: The parent folder where extracted files are written
-    #
-    # Returns:
-    #     Tuple of (extracted_count, updated_count)
-    manifest = _load_manifest(defaults_dir)
-    extracted = 0
-    updated = 0
-    manifest_changed = False
-    valid_manifest_keys = set()
+def _extract_defaults_dir(defaults_dir: str, output_dir: str) -> tuple[int, int]:
+    defaults = Path(defaults_dir)
+    result = (0, 0)
 
-    marker = os.path.join(output_dir, _MIGRATED_MARKER)
-    migrated = os.path.exists(marker)
+    def install(manifest: dict) -> None:
+        nonlocal result
+        if not all(
+            name and isinstance(digest, str) and len(digest) == 64
+            and all(char in "0123456789abcdef" for char in digest)
+            for name, digest in manifest.items()
+        ):
+            raise JsonStoreError("Expected filenames and SHA-256 hashes")
+        result = _install_examples(defaults, Path(output_dir), manifest)
 
-    for root, _dirs, files in os.walk(defaults_dir):
-        for f in sorted(files):
-            if not f.endswith(".example"):
+    try:
+        path = defaults / _MANIFEST_FILE
+        if path.is_symlink():
+            raise JsonStoreError("Default file manifest may not be a symlink")
+        # Serialize installation and the atomic history update under one lock.
+        update_json_object(path, install, default={})
+    except (JsonStoreError, OSError, UnicodeError, RecursionError) as error:
+        # Without trusted history, a missing file could be an intentional deletion.
+        log.warning(_LOG_PREFIX, f"Could not update {_MANIFEST_FILE}. Preserving local files. {error}")
+    return result
+
+
+def _replace_example(source: Path, target: Path) -> None:
+    # A failed copy must leave the previous version intact for the next startup.
+    with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".nova-default-", suffix=".tmp", delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        shutil.copyfile(source, temporary)
+        shutil.copymode(target, temporary)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _install_examples(defaults: Path, output: Path, manifest: dict[str, str]) -> tuple[int, int]:
+    extracted = updated = 0
+    installed = {}
+    for source in sorted(defaults.rglob("*.example")):
+        relative = source.relative_to(defaults).with_suffix("")
+        name = relative.as_posix()
+        target = output / relative
+        previous = manifest.get(name)
+        try:
+            if source.is_symlink() or not source.is_file():
+                raise OSError("Expected a regular example file")
+            digest = _file_hash(source)
+            if name.startswith(("themes/", "presets/samplers/")):
+                # The one-time installers own these targets.
+                installed[name] = digest
                 continue
-
-            example_path = os.path.join(root, f)
-            # Compute relative path from .defaults/ dir, strip .example suffix
-            rel_path = os.path.relpath(example_path, defaults_dir)
-            target_name = rel_path[:-8]  # Strip ".example"
-            target_path = os.path.join(output_dir, target_name)
-            # Use forward slashes for consistent manifest keys across platforms
-            manifest_key = target_name.replace(os.sep, "/")
-            valid_manifest_keys.add(manifest_key)
-
-            example_hash = _file_hash(example_path)
-
-            if manifest_key.startswith(("themes/", "presets/samplers/")):
-                # Themes and sampler presets are installed once. The
-                # manifest records shipped hashes, not permission to update.
-                if manifest.get(manifest_key) != example_hash:
-                    manifest[manifest_key] = example_hash
-                    manifest_changed = True
-                continue
-
-            if not os.path.exists(target_path):
-                # Case 1: New file — extract it
-                # If migrated is True and the file is already in the manifest,
-                # it means the user deleted it intentionally. Preserve their deletion.
-                if migrated and manifest_key in manifest:
-                    continue
-
-                os.makedirs(os.path.dirname(target_path), exist_ok=True)
-                shutil.copy2(example_path, target_path)
-                manifest[manifest_key] = example_hash
-                manifest_changed = True
-                extracted += 1
-
-            elif manifest_key not in manifest:
-                # Case 2: File exists but no manifest entry (pre-manifest install).
-                # Record current .example hash so future updates can be tracked.
-                # Don't overwrite — the user may have customized the file.
-                manifest[manifest_key] = example_hash
-                manifest_changed = True
-
-            elif manifest[manifest_key] == example_hash:
-                # Case 3: .example unchanged since last extraction — nothing to do
-                pass
-
-            else:
-                # Case 4: .example was updated (developer pushed changes)
-                old_example_hash = manifest[manifest_key]
-                target_hash = _file_hash(target_path)
-
-                if target_hash == old_example_hash:
-                    # Preserve removed feature-owned config values during pack
-                    # extraction. The field-level merge below adds any new
-                    # Eclipse defaults without deleting existing keys.
-                    if manifest_key != "config.json":
-                        shutil.copy2(example_path, target_path)
-                        updated += 1
-                    manifest[manifest_key] = example_hash
-                    manifest_changed = True
-                    if manifest_key == "config.json":
-                        log.debug(
-                            _LOG_PREFIX,
-                            "Preserved existing config values while updating defaults",
-                        )
-                    else:
-                        log.debug(_LOG_PREFIX, f"Auto-updated: {target_name}")
-                else:
-                    # Case 4b: User modified the file — preserve their edits
-                    manifest[manifest_key] = example_hash
-                    manifest_changed = True
-                    log.debug(_LOG_PREFIX, f"Skipped (user-modified): {target_name}")
-
-    stale_manifest_keys = set(manifest) - valid_manifest_keys
-    if stale_manifest_keys:
-        for stale_key in stale_manifest_keys:
-            del manifest[stale_key]
-        manifest_changed = True
-
-    if manifest_changed:
-        _save_manifest(defaults_dir, manifest)
-
+            if target.is_symlink() or any((output / parent).is_symlink() for parent in relative.parents if parent.parts):
+                raise OSError("Default destination is a symlink")
+            if not target.exists():
+                if previous is None:
+                    extracted += copy_missing_example(source, target, output)
+            elif not target.is_file():
+                raise OSError("Expected a regular destination file")
+            elif (previous is not None and previous != digest and name != "config.json"
+                  and _file_hash(target) == previous):
+                # The config merger below preserves local and companion fields.
+                _replace_example(source, target)
+                updated += 1
+            installed[name] = digest
+        except OSError as error:
+            log.warning(_LOG_PREFIX, f"Could not install {name}. {error}")
+            if previous is not None:
+                installed[name] = previous
+    manifest.clear()
+    manifest.update(installed)
     return extracted, updated
 
 
@@ -378,7 +300,9 @@ def _merge_config_fields(repo_root: str) -> None:
     # user-modified configuration file.
     config_path = os.path.join(repo_root, "config.json")
     example_path = os.path.join(repo_root, ".defaults", "config.json.example")
-    if not os.path.isfile(config_path) or not os.path.isfile(example_path):
+    if (os.path.islink(config_path) or not os.path.isfile(config_path)
+            or os.path.islink(os.path.dirname(example_path)) or os.path.islink(example_path)
+            or not os.path.isfile(example_path)):
         return
     try:
         with open(example_path, "r", encoding="utf-8") as default_file:

@@ -4,7 +4,7 @@ One compact panel combines softening, scaling with or without an upscale model,
 reference color matching, manual adjustments, LUTs, sharpening and finishing
 effects. Find it under **🌒 Eclipse Nova → Image → FX & Color**.
 
-The Mode bar and pinnable sections use your selected Eclipse Nova design in both
+The Mode bar and pinnable sections use the Nova panel controls in both
 classic canvas and Nodes 2.0. Click a section to open it; pin sections to keep
 several open. Disabling a stage retains its settings in the workflow. No preset
 or additional setting sockets are needed.

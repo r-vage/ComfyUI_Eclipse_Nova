@@ -17,6 +17,7 @@ def default_configuration():
     return {
         "version": 1,
         "mode": "populate",
+        "as_list": False,
         "texts": {"prompt": "", "result": ""},
         "seed": {"source": "local", "value": "0", "policy": "fixed"},
     }
@@ -52,12 +53,14 @@ def validate_configuration(raw):
         config = json.loads(raw)
     except (ValueError, RecursionError) as error:
         raise ValueError("Invalid wildcard configuration JSON.") from error
-    if not isinstance(config, dict) or set(config) != {"version", "mode", "texts", "seed"}:
+    if not isinstance(config, dict) or set(config) - {"as_list"} != {"version", "mode", "texts", "seed"}:
         raise ValueError("Wildcard configuration has missing or unsupported fields.")
     if type(config["version"]) is not int or config["version"] != 1:
         raise ValueError("Expected version 1 wildcard configuration.")
     if config["mode"] not in ("populate", "fixed"):
         raise ValueError("Choose Populate or Fixed mode.")
+    if type(config.get("as_list", False)) is not bool:
+        raise ValueError("String List must be enabled or disabled.")
     texts = config["texts"]
     if not isinstance(texts, dict) or set(texts) != {"prompt", "result"}:
         raise ValueError("Wildcard configuration requires Prompt and Result text.")
@@ -84,9 +87,12 @@ def fingerprint(raw):
 
 def generate(raw, wildcard_text=None, substitutions=None, seed_input=None, *, preview=False):
     config = validate_configuration(raw)
+
+    def output(text, seed):
+        return text, prompt_lines(text) if config.get("as_list") else [text], seed
+
     if config["mode"] == "fixed":
-        text = config["texts"]["result"]
-        return text, prompt_lines(text), None
+        return output(config["texts"]["result"], None)
     if config["seed"]["source"] == "input":
         if type(seed_input) is not int or not 0 <= seed_input <= MAX_SEED:
             raise ValueError("Connect a valid unsigned 64-bit seed_input or enable Local seed.")
@@ -97,4 +103,4 @@ def generate(raw, wildcard_text=None, substitutions=None, seed_input=None, *, pr
     if substitutions is not None:
         substitutions = _substitution_text(substitutions)
     text = expand_prompt(source, seed, substitutions)
-    return text, prompt_lines(text), seed
+    return output(text, seed)

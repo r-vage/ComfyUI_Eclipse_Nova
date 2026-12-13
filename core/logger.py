@@ -169,15 +169,15 @@ def _get_config_value(key: str, default=None):
 
 def get_log_level() -> str:
     # Get current log level from config (error, warning, info, debug).
-    val = _get_config_value("log_level", "warning")
-    if not isinstance(val, str):
-        val = "warning"
-    return val.lower()
+    val = _get_config_value("log_level", "info")
+    if isinstance(val, str) and val.lower() in _LOG_LEVELS:
+        return val.lower()
+    return "info"
 
 
 def _get_log_level_value() -> int:
     # Get numeric log level value for comparison.
-    return _LOG_LEVELS.get(get_log_level(), 1)
+    return _LOG_LEVELS.get(get_log_level(), _LOG_LEVELS["info"])
 
 
 def is_error_enabled() -> bool:

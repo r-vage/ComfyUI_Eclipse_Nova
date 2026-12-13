@@ -1,10 +1,8 @@
-# Per-frame presentation timing shared by video extraction and saving.
+# Preserve each presentation duration when encoding graded footage.
 
 import json
-from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import accumulate
 from math import lcm
 
 import av
@@ -13,41 +11,13 @@ import torch
 from comfy.model_management import throw_exception_if_processing_interrupted
 from comfy.utils import ProgressBar
 
-TIMING_TYPE = "ECLIPSE_VIDEO_TIMING"
-media_cancellation = ContextVar("eclipse_video_cancellation", default=None)
-media_progress_callback = ContextVar("eclipse_video_progress_callback", default=None)
-
 
 def check_media_interrupt():
-    cancellation = media_cancellation.get()
-    if cancellation is not None:
-        if cancellation.is_set():
-            raise InterruptedError("Video processing cancelled")
-        return
     throw_exception_if_processing_interrupted()
 
 
-class _PreviewProgress:
-    def __init__(self, total, stage, callback):
-        self.total = total or 0
-        self.stage = stage
-        self.callback = callback
-        self.update_absolute(0)
-
-    def update_absolute(self, value, total=None):
-        if total is not None:
-            self.total = total
-        self.callback({"value": min(value, self.total) if self.total else value,
-                       "max": self.total, "stage": self.stage})
-
-
-def media_progress(total, *, stage="Processing video"):
-    # Preview jobs report only to their own status endpoint. Native progress
-    # belongs to the executing ComfyUI node, never to an unrelated background job.
-    callback = media_progress_callback.get()
-    if callback is not None:
-        return _PreviewProgress(total, stage, callback)
-    if total and media_cancellation.get() is None:
+def media_progress(total):
+    if total:
         progress = ProgressBar(total)
         progress.update_absolute(0)
         return progress
@@ -57,13 +27,10 @@ def media_progress(total, *, stage="Processing video"):
 @dataclass(frozen=True)
 class VideoTiming:
     durations: tuple[Fraction, ...]
-    # Each span is (clip identity, first output frame, number of frames).
-    spans: tuple[tuple[str, int, int], ...] = ()
-    version: int = 1
 
     def __post_init__(self):
-        if self.version != 1 or not self.durations:
-            raise ValueError("Unsupported or empty video timing")
+        if not self.durations:
+            raise ValueError("Video timing requires at least one frame")
         if any(not isinstance(value, Fraction) or value <= 0 for value in self.durations):
             raise ValueError("Frame durations must be positive rational values")
 
@@ -74,32 +41,12 @@ class VideoTiming:
     def duration(self):
         return sum(self.durations, Fraction())
 
-    @property
-    def timestamps(self):
-        return tuple(accumulate(self.durations, initial=Fraction()))[:-1]
-
     @classmethod
     def constant(cls, count, fps):
         rate = Fraction(str(fps))
         if rate <= 0 or count < 1:
             raise ValueError("Frame count and FPS must be positive")
         return cls((1 / rate,) * count)
-
-    def validate_count(self, count):
-        if count != len(self):
-            raise ValueError(f"Timing describes {len(self)} frames, but received {count}. Frame selection/reordering requires matching timing and audio.")
-
-    def __deepcopy__(self, memo):
-        memo[id(self)] = self
-        return self
-
-
-def join_timing(parts):
-    durations, spans = [], []
-    for identity, timing in parts:
-        spans.append((str(identity), len(durations), len(timing)))
-        durations.extend(timing.durations)
-    return VideoTiming(tuple(durations), tuple(spans))
 
 
 def _rgb_array(frame, *, alpha=False):
@@ -189,7 +136,7 @@ def encode_timed_video(frames, timing, audio, path, *, width, height,
                 container.mux(packet)
 
         position = Fraction()
-        progress = media_progress(len(timing) + 1, stage="Building video")
+        progress = media_progress(len(timing) + 1)
         for index, duration in enumerate(timing.durations):
             check_media_interrupt()
             try:

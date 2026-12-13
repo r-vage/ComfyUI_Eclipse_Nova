@@ -9,5 +9,6 @@
   "theme_regular_nodes": false,
   "theme_groups": false,
   "link_nova_themes": false,
+  "theme_manual_colors": false,
   "node_design": "neutral"
 }

@@ -1,5 +1,5 @@
 from .keys import *
-from .logger import cstr  # cstr is now in logger.py
+from .logger import cstr as cstr
 from .common import *
 
 __all__ = ["keys", "common", "logger", "__version__", "version"]

@@ -28,7 +28,8 @@ _COLOR_KEYS = {
     "divider", "row-bg", "menu-bg", "menu-border", "option-bg", "dialog-border",
     "backdrop",
 }
-_CATEGORIES = {"loader", "text", "image", "pipe", "router", "video", "folder", "bridge"}
+_MEDIA_TITLES = {"timeline", "scene", "audio"}
+_CATEGORIES = {"loader", "text", "image", "pipe", "router", "video", "folder", "bridge"} | _MEDIA_TITLES
 
 
 def valid_design_id(value: Any) -> bool:
@@ -89,9 +90,7 @@ def _theme_files(directory: Path) -> list[Path]:
     return files
 
 
-def _read_theme(path: Path) -> dict[str, Any]:
-    if not valid_design_id(path.stem):
-        raise ValueError("Use a lowercase filename with letters, digits, hyphens or underscores")
+def _read_template(path: Path) -> dict[str, Any]:
     if path.is_symlink() or not path.is_file():
         raise ValueError("Theme must be a regular file")
     with path.open("rb") as handle:
@@ -99,6 +98,29 @@ def _read_theme(path: Path) -> dict[str, Any]:
     if len(raw) > MAX_THEME_BYTES:
         raise ValueError("Theme exceeds the size limit")
     return _validate_theme(json.loads(raw))
+
+
+def _read_theme(path: Path) -> dict[str, Any]:
+    if not valid_design_id(path.stem):
+        raise ValueError("Use a lowercase filename with letters, digits, hyphens or underscores")
+    theme = _read_template(path)
+    # Startup installs themes only once. Supply new colors in memory solely for
+    # an unchanged bundled copy. Custom files can explicitly disable every title.
+    titles = theme["node"]["category_titles"]
+    if path.parent != THEMES_DIR or _MEDIA_TITLES.intersection(titles):
+        return theme
+    defaults = THEMES_DIR.parent / ".defaults"
+    if defaults.is_symlink() or (defaults / "themes").is_symlink():
+        return theme
+    try:
+        bundled = _read_template(defaults / "themes" / f"{path.name}.example")
+    except (OSError, ValueError, TypeError):
+        return theme
+    colors = bundled["node"]["category_titles"]
+    previous = {key: value for key, value in colors.items() if key not in _MEDIA_TITLES}
+    if theme == {**bundled, "node": {**bundled["node"], "category_titles": previous}}:
+        return bundled
+    return theme
 
 
 def load_node_designs() -> dict[str, Any]:

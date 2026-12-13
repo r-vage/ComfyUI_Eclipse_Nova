@@ -8,11 +8,8 @@
 import asyncio
 import os
 import re
-import secrets
 import sys
-import threading
 import time
-from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -68,7 +65,6 @@ _LOAD_IMAGE_EXTENSIONS = {
 }
 _LOAD_IMAGE_THUMBNAIL_SIZE = (192, 192)
 _LOAD_IMAGE_THUMBNAIL_QUALITY = 80
-_AUDIO_SLICE_SEMAPHORE = asyncio.Semaphore(2)
 # Detect ComfyUI native dynamic VRAM:
 # 0.18.x: ModelPatcher gained 'model_mmap_residency'
 # 0.23.0+: ModelPatcherDynamic subclass (is_dynamic() returns True) replaces that attribute
@@ -275,7 +271,7 @@ class WildcardEndpoints:
             # GET /eclipse-nova/config/log_level
             #
             # Returns current log level from config.json
-            log_level = get_config_value("log_level", "warning")
+            log_level = get_config_value("log_level", "info")
             return web.json_response({"log_level": log_level})
 
         @PromptServer.instance.routes.post("/eclipse-nova/config/log_level")
@@ -338,7 +334,7 @@ class WildcardEndpoints:
             node_design = get_config_value("node_design", "neutral")
             return web.json_response(
                 {
-                    "log_level": get_config_value("log_level", "warning"),
+                    "log_level": get_config_value("log_level", "info"),
                     "vue_size_fix": get_config_value("vue_size_fix", False),
                     "hide_node_state_badges": get_config_value(
                         "hide_node_state_badges", False
@@ -347,6 +343,7 @@ class WildcardEndpoints:
                     "theme_regular_nodes": get_config_value("theme_regular_nodes", False),
                     "theme_groups": get_config_value("theme_groups", False),
                     "link_nova_themes": get_config_value("link_nova_themes", False),
+                    "theme_manual_colors": get_config_value("theme_manual_colors", False) is True,
                     "node_design": node_design if valid_design_id(node_design) else "neutral",
                     "has_native_dynamic_vram": _HAS_NATIVE_DYNAMIC_VRAM,
                 }
@@ -368,6 +365,7 @@ class WildcardEndpoints:
                 valid_keys = [
                     "log_level",
                     "use_sliders",
+                    "theme_manual_colors",
                     "theme_regular_nodes",
                     "theme_groups",
                     "link_nova_themes",
@@ -399,6 +397,7 @@ class WildcardEndpoints:
                         )
                     elif key in (
                         "use_sliders",
+                        "theme_manual_colors",
                         "theme_regular_nodes",
                         "theme_groups",
                         "link_nova_themes",
@@ -499,9 +498,8 @@ class SmartPromptEndpoints:
     # The new editor uses the same prompts/ library as execution.
 
     def __init__(self):
-        from . import h3_guidance_template, smart_prompt
+        from . import smart_prompt
         from .json_store import JsonStoreError
-        from .request_security import same_origin_browser_request
 
         async def respond(operation, *args):
             try:
@@ -533,33 +531,6 @@ class SmartPromptEndpoints:
             if set(data) != {"path", "content", "revision"}:
                 return web.json_response({"error": "Expected a prompt path, content and revision."}, status=400)
             return await respond(smart_prompt.save_file, data["path"], data["content"], data["revision"])
-
-        @PromptServer.instance.routes.get("/eclipse-nova/video/source-guidance/template")
-        async def h3_prompt_template(_request):
-            return await respond(h3_guidance_template.editor_document)
-
-        @PromptServer.instance.routes.post("/eclipse-nova/video/source-guidance/template/preview")
-        async def preview_h3_prompt_template(request):
-            from .minimax_h3_prompts import preview_reference_prompt
-
-            if not same_origin_browser_request(request):
-                return web.json_response({"error": "Cross-origin preview request rejected."}, status=403)
-            data = await read_json_object_request(request, max_bytes=96 * 1024)
-            if set(data) != {"template", "guide", "pictured", "audio", "shot_text"}:
-                return web.json_response({"error": "Expected a draft template and its preview inputs."}, status=400)
-            return await respond(preview_reference_prompt, data["template"], data["guide"],
-                                 data["pictured"], data["audio"], data["shot_text"])
-
-        @PromptServer.instance.routes.post("/eclipse-nova/video/source-guidance/template")
-        async def save_h3_prompt_template(request):
-            denied = global_mutation_denial(request)
-            if denied is not None:
-                return denied
-            data = await read_json_object_request(request)
-            if set(data) != {"template", "revision"}:
-                return web.json_response({"error": "Expected the H3 prompt template and its revision."}, status=400)
-            return await respond(h3_guidance_template.save_template, data["template"], data["revision"])
-
 
 class SamplerPresetEndpoints:
     # Presets are explicit editor actions; execution uses the node's saved settings.
@@ -1174,217 +1145,6 @@ class PromptStylerEndpoints:
         log.debug("PromptStyler", "Registered style endpoints")
 
 
-class ShotPlannerEndpoints:
-    # Editable pool reload and explicit project reservation reset.
-
-    def __init__(self):
-        from .shot_planner_pools import ensure_pool_files
-
-        try:
-            ensure_pool_files()
-        except (OSError, ValueError):
-            log.warning("ShotPlanner", "Could not initialize planner files; use Reload planner files for details.")
-
-        @PromptServer.instance.routes.get("/eclipse-nova/shot_planner/pools")
-        async def reload_pools(_request):
-            from .shot_planner_pools import pool_summary
-
-            try:
-                result = await asyncio.to_thread(pool_summary)
-            except ValueError as error:
-                return web.json_response({"success": False, "error": str(error)}, status=400,
-                                         headers={"Cache-Control": "no-store"})
-            return web.json_response(result, headers={"Cache-Control": "no-store"})
-
-        @PromptServer.instance.routes.post("/eclipse-nova/shot_planner/reset")
-        async def reset_planner(request):
-            denial = global_mutation_denial(request)
-            if denial is not None:
-                return denial
-            from .json_store import JsonStoreError
-            from .shot_planner import reset_reservations
-
-            data = await read_json_object_request(request, max_bytes=4096)
-            if data.get("confirmation") != "reset":
-                return web.json_response({"success": False, "error": "Reset confirmation is required."}, status=400)
-            try:
-                result = await asyncio.to_thread(reset_reservations, folder_paths.get_output_directory(), data.get("project"))
-            except ValueError as error:
-                return web.json_response({"success": False, "error": str(error)}, status=400)
-            except (OSError, JsonStoreError):
-                return web.json_response({"success": False, "error": "Could not reset the ledger. Check its file permissions and JSON; no history was replaced."}, status=409)
-            return web.json_response(result, headers={"Cache-Control": "no-store"})
-
-
-class LoadVideoEndpoints:
-    # File browsing/probes are read-only. Explicit previews own bounded temporary
-    # artifacts and cancellation events, never a persistent server-side playlist.
-    def __init__(self):
-        from .request_security import same_origin_browser_request
-        from .video_helpers import preview_video_file
-        from .video_loader import (
-            VIDEO_EXTENSIONS,
-            file_version,
-            load_playlist,
-            probe_video,
-            resolve_video_file,
-            video_thumbnail,
-        )
-        from .video_timing import media_cancellation, media_progress_callback
-
-        routes = PromptServer.instance.routes
-        workers = asyncio.Semaphore(2)
-        jobs = {}
-        running = set()
-
-        @lru_cache(maxsize=64)
-        def thumbnail(path, version):
-            return video_thumbnail(path)
-
-        @lru_cache(maxsize=64)
-        def probe(path, version):
-            return probe_video(path, allow_alpha=True)
-
-        def reference(request):
-            return {name: request.query.get(name, default) for name, default in
-                    (("type", "input"), ("subfolder", ""), ("filename", ""))}
-
-        def discard(identity):
-            job = jobs.pop(identity, None)
-            if job:
-                job["cancel"].set()
-                job.pop("video", None)
-                job["expiry"].cancel()
-
-        @routes.get("/eclipse-nova/load_video/list")
-        async def video_list(request):
-            source = request.query.get("type", "input")
-            if source not in ("input", "output"):
-                return web.json_response({"error": "Invalid video folder"}, status=400)
-
-            def list_files():
-                root = folder_paths.get_input_directory() if source == "input" else folder_paths.get_output_directory()
-                result = []
-                for directory, _subdirs, filenames in os.walk(root, followlinks=False):
-                    for filename in filenames:
-                        if os.path.splitext(filename)[1].lower() not in VIDEO_EXTENSIONS:
-                            continue
-                        subfolder = os.path.relpath(directory, root).replace(os.sep, "/")
-                        ref = {"type": source, "subfolder": "" if subfolder == "." else subfolder, "filename": filename}
-                        try:
-                            path = resolve_video_file(ref)
-                            version, size = file_version(path)
-                        except (ValueError, OSError):
-                            continue
-                        result.append({**ref, "modified": version // 1000000, "size": size})
-                        if len(result) >= 10000:
-                            return result, True
-                return result, False
-
-            async with workers:
-                files, truncated = await asyncio.to_thread(list_files)
-            files.sort(key=lambda item: (item["subfolder"], item["filename"].casefold()))
-            return web.json_response({"files": files, "truncated": truncated})
-
-        @routes.get("/eclipse-nova/load_video/probe")
-        async def video_probe(request):
-            try:
-                path = resolve_video_file(reference(request))
-                version = file_version(path)
-                async with workers:
-                    result = await asyncio.to_thread(probe, path, version)
-                return web.json_response(result)
-            except (ValueError, OSError) as error:
-                return web.json_response({"error": str(error)}, status=422)
-            except Exception as error:  # noqa: BLE001 - media boundary
-                return web.json_response({"error": f"Cannot probe video ({type(error).__name__})"}, status=422)
-
-        @routes.get("/eclipse-nova/load_video/thumbnail")
-        async def video_poster(request):
-            try:
-                path = resolve_video_file(reference(request))
-                version = file_version(path)
-                etag = f'"{version[0]}-{version[1]}"'
-                if request.headers.get("If-None-Match") == etag:
-                    return web.Response(status=304, headers={"ETag": etag})
-                async with workers:
-                    data = await asyncio.to_thread(thumbnail, path, version)
-                return web.Response(body=data, content_type="image/webp", headers={"ETag": etag, "Cache-Control": "private, max-age=0, must-revalidate"})
-            except Exception as error:  # noqa: BLE001 - media boundary
-                return web.json_response({"error": f"Poster unavailable ({type(error).__name__})"}, status=422)
-
-        async def render(identity, payload):
-            job = jobs.get(identity)
-            if job is None:
-                return
-
-            def process():
-                token = media_cancellation.set(job["cancel"])
-                progress_token = media_progress_callback.set(lambda progress: job.update(progress=progress))
-                try:
-                    return load_playlist(payload["playlist"],
-                                         **{name: payload[name] for name in ("width", "height", "fit", "timing_mode", "fps",
-                                                                           "blend_mode", "blend_duration", "style", "style_strength", "style_period") if name in payload})[0]
-                finally:
-                    media_progress_callback.reset(progress_token)
-                    media_cancellation.reset(token)
-
-            try:
-                async with workers:
-                    if job["cancel"].is_set():
-                        return
-                    video = await asyncio.to_thread(process)
-                if identity in jobs and not job["cancel"].is_set():
-                    job.update(video=video, result=preview_video_file(video)[1], status="complete")
-            except Exception as error:  # noqa: BLE001 - job boundary
-                job.update(status="error", error=str(error))
-            finally:
-                job.pop("task", None)
-
-        @routes.post("/eclipse-nova/load_video/preview")
-        async def create_video_preview(request):
-            if not same_origin_browser_request(request):
-                return web.json_response({"error": "Cross-origin preview request rejected"}, status=403)
-            payload = await read_json_object_request(request, max_bytes=262144)
-            if not isinstance(payload.get("playlist"), str):
-                return web.json_response({"error": "playlist is required"}, status=400)
-            if len(jobs) >= 8:
-                return web.json_response({"error": "Preview limit reached; cancel or close an existing preview"}, status=429)
-            identity = secrets.token_urlsafe(24)
-            jobs[identity] = {"status": "running", "cancel": threading.Event(),
-                              "expiry": asyncio.get_running_loop().call_later(1800, discard, identity)}
-            task = asyncio.create_task(render(identity, payload))
-            jobs[identity]["task"] = task
-            running.add(task)
-            task.add_done_callback(running.discard)
-            return web.json_response({"id": identity, "status": "running"})
-
-        @routes.get("/eclipse-nova/load_video/preview/{identity}")
-        async def get_video_preview(request):
-            job = jobs.get(request.match_info["identity"])
-            if job is None:
-                return web.json_response({"error": "Preview expired"}, status=404)
-            return web.json_response({key: job[key] for key in ("status", "result", "error", "progress") if key in job},
-                                     headers={"Cache-Control": "no-store"})
-
-        @routes.delete("/eclipse-nova/load_video/preview/{identity}")
-        async def cancel_video_preview(request):
-            if not same_origin_browser_request(request):
-                return web.json_response({"error": "Cross-origin preview request rejected"}, status=403)
-            discard(request.match_info["identity"])
-            return web.json_response({"success": True})
-
-        async def cleanup(_app):
-            for identity in list(jobs):
-                discard(identity)
-            if running:
-                await asyncio.gather(*list(running), return_exceptions=True)
-
-        server_app = getattr(PromptServer.instance, "app", None)
-        if server_app is not None:
-            server_app.on_cleanup.append(cleanup)
-
-
 def initialize_endpoints(wildcard_path: str | None = None):
     # Initialize all Eclipse server endpoints.
     #
@@ -1397,15 +1157,9 @@ def initialize_endpoints(wildcard_path: str | None = None):
         SamplerPresetEndpoints()
         LoadFilesEndpoints()
         LoadImageEndpoints()
-        LoadVideoEndpoints()
-        LoopEndpoints()
-        VideoRunPromptEndpoints()
         PromptReviewEndpoints()
         PromptStylerEndpoints()
-        ShotPlannerEndpoints()
         ImageSelectorEndpoints()
-        SystemAudioRecorderEndpoints()
-        AudioSliceEndpoints()
 
         log.msg("", "All server endpoints initialized successfully")
     except Exception as e:  # noqa: BLE001 - optional processor initialization boundary
@@ -1449,101 +1203,6 @@ class PromptReviewEndpoints:
                 return web.json_response({"error": str(error)}, status=400)
             if not accepted:
                 return web.json_response({"error": "This review is no longer waiting. Refresh its status."}, status=409)
-            return web.json_response({"success": True})
-
-
-class VideoRunPromptEndpoints:
-    def __init__(self):
-        @PromptServer.instance.routes.post("/eclipse-nova/video_run/report")
-        async def preview_report(request):
-            import asyncio
-
-            from .json_store import JsonStoreError
-            from .request_security import same_origin_browser_request
-            from .video_run_history import selected_run_path
-            from .video_run_report import preview_run_report
-
-            if not same_origin_browser_request(request):
-                return web.json_response({"error": "Cross-origin report request rejected"}, status=403)
-            payload = await read_json_object_request(request, max_bytes=8192)
-            try:
-                path = selected_run_path(payload.get("saved_run"), payload.get("backup"))
-                report = await asyncio.to_thread(preview_run_report, path)
-                return web.json_response({"report": report}, headers={"Cache-Control": "no-store"})
-            except (OSError, ValueError, KeyError, TypeError, JsonStoreError):
-                return web.json_response({"error": "Could not read the selected saved run report."}, status=400)
-
-        @PromptServer.instance.routes.post("/eclipse-nova/video_run/prompts")
-        async def read_part_prompts(request):
-            import asyncio
-
-            from .request_security import same_origin_browser_request
-            from .video_part_prompts import prompt_catalog
-            from .video_run_history import selected_run_path
-
-            if not same_origin_browser_request(request):
-                return web.json_response({"error": "Cross-origin prompt request rejected"}, status=403)
-            payload = await read_json_object_request(request, max_bytes=8192)
-            selected = payload.get("saved_run")
-            if not isinstance(selected, str) or not selected or len(selected) > 4096:
-                return web.json_response({"error": "Select a saved run first."}, status=400)
-            try:
-                path = selected_run_path(selected, payload.get("backup"))
-                result = await asyncio.to_thread(prompt_catalog, path)
-                return web.json_response(result, headers={"Cache-Control": "no-store"})
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                return web.json_response({"error": str(error)}, status=400)
-
-        @PromptServer.instance.routes.post("/eclipse-nova/video_run/backups")
-        async def read_backups(request):
-            import asyncio
-
-            from .request_security import same_origin_browser_request
-            from .video_run_history import backup_catalog
-
-            if not same_origin_browser_request(request):
-                return web.json_response({"error": "Cross-origin backup request rejected"}, status=403)
-            payload = await read_json_object_request(request, max_bytes=8192)
-            try:
-                result = await asyncio.to_thread(backup_catalog, payload.get("saved_run"))
-                return web.json_response(result, headers={"Cache-Control": "no-store"})
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                return web.json_response({"error": str(error)}, status=400)
-
-        @PromptServer.instance.routes.post("/eclipse-nova/video_run/restore")
-        async def restore_run_backup(request):
-            import asyncio
-
-            from .video_run_history import restore_backup
-
-            denial = global_mutation_denial(request)
-            if denial is not None:
-                return denial
-            payload = await read_json_object_request(request, max_bytes=8192)
-            try:
-                result = await asyncio.to_thread(restore_backup, payload.get("saved_run"),
-                                                payload.get("backup"), payload.get("revision"))
-                return web.json_response(result, headers={"Cache-Control": "no-store"})
-            except (OSError, ValueError, KeyError, TypeError) as error:
-                return web.json_response({"error": str(error)}, status=400)
-
-
-class LoopEndpoints:
-    def __init__(self):
-        @PromptServer.instance.routes.post("/eclipse-nova/loop/stop")
-        async def stop_loop(request):
-            denial = global_mutation_denial(request)
-            if denial is not None:
-                return denial
-            payload = await read_json_object_request(request, max_bytes=1024)
-            token, prompt_id = payload.get("token"), payload.get("prompt_id")
-            if (not isinstance(token, str) or not re.fullmatch(r"[a-f0-9]{32}", token)
-                    or not isinstance(prompt_id, str) or not 1 <= len(prompt_id) <= 256):
-                return web.json_response({"error": "A current loop token and prompt_id are required."}, status=400)
-            from .loop import request_stop
-
-            if not request_stop(token, prompt_id):
-                return web.json_response({"error": "This loop is no longer running."}, status=409)
             return web.json_response({"success": True})
 
 
@@ -1684,272 +1343,3 @@ class ImageSelectorEndpoints:
             except Exception as e:  # noqa: BLE001 - endpoint boundary sanitizes failures
                 log.error("ImageSelector", f"discard error: {e}")
                 return web.json_response({"error": str(e)}, status=500)
-
-
-class SystemAudioRecorderEndpoints:
-    # Secure lifecycle endpoints for the process-wide system-output recorder.
-
-    def __init__(self):
-        from .system_audio import SystemAudioError, system_audio_recorder
-
-        self._error_type = SystemAudioError
-        self._recorder = system_audio_recorder
-        self._register_endpoints()
-
-    @staticmethod
-    def _error_response(error) -> web.Response:
-        return web.json_response(
-            {"success": False, "error": str(error)}, status=error.status
-        )
-
-    def _required(self, data, *names):
-        missing = [name for name in names if name not in data]
-        if missing:
-            raise self._error_type(
-                f"Missing required recorder field(s): {', '.join(missing)}."
-            )
-
-    def _register_endpoints(self):
-        @PromptServer.instance.routes.get("/eclipse-nova/system_audio/devices")
-        async def get_devices(request):
-            denial = global_mutation_denial(request)
-            if denial is not None:
-                return denial
-            try:
-                result = await asyncio.to_thread(self._recorder.list_devices)
-                return web.json_response({"success": True, **result})
-            except self._error_type as error:
-                return self._error_response(error)
-            except Exception as error:  # noqa: BLE001 - endpoint boundary
-                log.error(
-                    "SystemAudioRecorder",
-                    f"Device enumeration failed: {type(error).__name__}",
-                )
-                return web.json_response(
-                    {"success": False, "error": "Could not enumerate audio devices."},
-                    status=500,
-                )
-
-        @PromptServer.instance.routes.post("/eclipse-nova/system_audio/start")
-        async def start_recording(request):
-            denial = global_mutation_denial(request)
-            if denial is not None:
-                return denial
-            try:
-                data = await read_json_object_request(request, max_bytes=4096)
-                self._required(
-                    data,
-                    "node_id",
-                    "filename_prefix",
-                    "format",
-                    "mp3_bitrate",
-                    "output_device",
-                    "strip_start_silence",
-                    "silence_threshold_db",
-                )
-                result = await asyncio.to_thread(
-                    self._recorder.start,
-                    node_id=data["node_id"],
-                    filename_prefix=data["filename_prefix"],
-                    output_format=data["format"],
-                    bitrate=data["mp3_bitrate"],
-                    device_id=data["output_device"],
-                    strip_start_silence=data["strip_start_silence"],
-                    silence_threshold_db=data["silence_threshold_db"],
-                )
-                return web.json_response(result)
-            except web.HTTPException:
-                raise
-            except self._error_type as error:
-                return self._error_response(error)
-            except Exception as error:  # noqa: BLE001 - endpoint boundary
-                log.error(
-                    "SystemAudioRecorder",
-                    f"Start failed: {type(error).__name__}",
-                )
-                return web.json_response(
-                    {"success": False, "error": "Could not start system audio capture."},
-                    status=500,
-                )
-
-        async def _token_operation(request, operation):
-            denial = global_mutation_denial(request)
-            if denial is not None:
-                return denial
-            try:
-                data = await read_json_object_request(request, max_bytes=4096)
-                self._required(data, "node_id", "token")
-                result = await asyncio.to_thread(
-                    operation,
-                    node_id=data["node_id"],
-                    token=data["token"],
-                )
-                return web.json_response(result)
-            except web.HTTPException:
-                raise
-            except self._error_type as error:
-                return self._error_response(error)
-            except Exception as error:  # noqa: BLE001 - endpoint boundary
-                log.error(
-                    "SystemAudioRecorder",
-                    f"Lifecycle operation failed: {type(error).__name__}",
-                )
-                return web.json_response(
-                    {"success": False, "error": "Recorder operation failed."},
-                    status=500,
-                )
-
-        async def _processing_operation(request, operation):
-            denial = global_mutation_denial(request)
-            if denial is not None:
-                return denial
-            try:
-                data = await read_json_object_request(request, max_bytes=4096)
-                self._required(
-                    data,
-                    "node_id",
-                    "token",
-                    "filename_prefix",
-                    "format",
-                    "mp3_bitrate",
-                    "strip_start_silence",
-                    "silence_threshold_db",
-                )
-                result = await asyncio.to_thread(
-                    operation,
-                    node_id=data["node_id"],
-                    token=data["token"],
-                    filename_prefix=data["filename_prefix"],
-                    output_format=data["format"],
-                    bitrate=data["mp3_bitrate"],
-                    strip_start_silence=data["strip_start_silence"],
-                    silence_threshold_db=data["silence_threshold_db"],
-                )
-                return web.json_response(result)
-            except web.HTTPException:
-                raise
-            except self._error_type as error:
-                return self._error_response(error)
-            except Exception as error:  # noqa: BLE001 - endpoint boundary
-                log.error(
-                    "SystemAudioRecorder",
-                    f"Processing operation failed: {type(error).__name__}",
-                )
-                return web.json_response(
-                    {"success": False, "error": "Recorder processing failed."},
-                    status=500,
-                )
-
-        @PromptServer.instance.routes.post("/eclipse-nova/system_audio/stop")
-        async def stop_recording(request):
-            return await _processing_operation(request, self._recorder.stop)
-
-        @PromptServer.instance.routes.post("/eclipse-nova/system_audio/reprocess")
-        async def reprocess_recording(request):
-            return await _processing_operation(request, self._recorder.reprocess)
-
-        @PromptServer.instance.routes.post("/eclipse-nova/system_audio/abort")
-        async def abort_recording(request):
-            return await _token_operation(request, self._recorder.abort)
-
-        @PromptServer.instance.routes.post("/eclipse-nova/system_audio/status")
-        async def recording_status(request):
-            return await _token_operation(request, self._recorder.status)
-
-        @PromptServer.instance.routes.post("/eclipse-nova/system_audio/release")
-        async def release_recording(request):
-            return await _token_operation(request, self._recorder.release)
-
-
-class AudioSliceEndpoints:
-    # REST endpoints for serving sliced audio segments.
-    #
-    # GET /eclipse-nova/audio_slice
-    #   Query: filename=str, start_time=float, duration=float
-    #   → Returns the dynamically sliced audio file in WAV format.
-
-    def __init__(self):
-        self._register_endpoints()
-
-    def _register_endpoints(self):
-        @PromptServer.instance.routes.get("/eclipse-nova/audio/files")
-        async def get_audio_files(request):
-            from .audio_loading import audio_files
-
-            return web.json_response({"files": await asyncio.to_thread(audio_files)})
-
-        @PromptServer.instance.routes.get("/eclipse-nova/audio_slice")
-        async def get_audio_slice(request):
-            try:
-                params = request.query
-                filename = params.get("filename", "")
-                if not filename:
-                    return web.Response(text="filename parameter required", status=400)
-
-                try:
-                    audio_path = folder_paths.get_annotated_filepath(filename)
-                except Exception as e:  # noqa: BLE001 - per-slice isolation
-                    return web.Response(text=f"Invalid file path: {e}", status=400)
-
-                if not os.path.isfile(audio_path):
-                    return web.Response(text=f"File not found: {filename}", status=404)
-
-                try:
-                    start_time = float(params.get("start_time", 0.0))
-                    duration = float(params.get("duration", 0.0))
-                except ValueError:
-                    return web.Response(
-                        text="Invalid start_time or duration parameter", status=400
-                    )
-
-                from .audio import load_audio_file
-
-                def _decode_and_encode_audio() -> bytes:
-                    import io as python_io
-                    import wave
-
-                    import torch  # type: ignore
-
-                    waveform, sample_rate = load_audio_file(
-                        audio_path,
-                        start_time=start_time,
-                        duration=duration,
-                    )
-
-                    # waveform shape: [channels, samples], [samples], or
-                    # [1, channels, samples]
-                    if waveform.ndim == 3:
-                        waveform = waveform[0]
-
-                    waveform = torch.clamp(waveform, -1.0, 1.0)
-                    int_waveform = (waveform * 32767.0).to(torch.int16)
-
-                    if int_waveform.ndim == 2:
-                        int_waveform = int_waveform.t()
-                        num_channels = int_waveform.shape[1]
-                    else:
-                        num_channels = 1
-
-                    pcm_data = int_waveform.cpu().numpy().tobytes()
-                    buf = python_io.BytesIO()
-                    with wave.open(buf, "wb") as wav_file:
-                        wav_file.setnchannels(num_channels)
-                        wav_file.setsampwidth(2)
-                        wav_file.setframerate(sample_rate)
-                        wav_file.writeframes(pcm_data)
-                    return buf.getvalue()
-
-                async with _AUDIO_SLICE_SEMAPHORE:
-                    wav_bytes = await asyncio.to_thread(_decode_and_encode_audio)
-
-                return web.Response(
-                    body=wav_bytes,
-                    content_type="audio/wav",
-                    headers={
-                        "Accept-Ranges": "bytes",
-                        "Cache-Control": "no-cache",
-                    },
-                )
-            except Exception as e:  # noqa: BLE001 - endpoint boundary sanitizes failures
-                log.error("AudioSlice", f"Error slicing audio: {e}")
-                return web.Response(text=str(e), status=500)

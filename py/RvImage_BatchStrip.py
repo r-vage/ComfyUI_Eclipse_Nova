@@ -4,10 +4,7 @@
 # produced by video generation or overlap blending.
 #
 
-import torch  # type: ignore
-
 from ..core.operation_panel import OperationPanel
-import comfy.utils  # type: ignore
 
 from comfy_api.latest import io  # type: ignore
 from ..core import CATEGORY

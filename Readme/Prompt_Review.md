@@ -4,6 +4,11 @@
 can hold the current run while you edit it. It accepts one prompt or a list of
 prompts. Each list item stays separate and keeps its position.
 
+SmartLLM story clips keep their source picture assignments through edits.
+If the writer reassigns unchanged words to different pictures, Prompt Review
+treats the new mapping as a changed source. Keep the clips as an ordered list
+when sending them to Video Timeline Planner in Eclipse Advanced.
+
 **Pause is off by default.** The first run displays and passes through the exact
 input, including spaces and line breaks. Once prompts are displayed, the text stays
 editable with Pause on or off. Edit it and press **Queue** again to send your changes

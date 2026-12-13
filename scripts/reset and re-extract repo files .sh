@@ -46,8 +46,8 @@ else
     echo "  Skipping config.json (preserved)"
 fi
 
-# Remove the Eclipse user-folder migration marker so migration re-runs on next startup
-for marker in .migrated; do
+# Clear installation history for the requested reset. Keep theme and sampler records.
+for marker in .migrated .defaults/.manifest.json; do
     [ -f "$ECLIPSE_DIR/$marker" ] && rm -f "$ECLIPSE_DIR/$marker" && echo "  Removed $marker"
 done
 

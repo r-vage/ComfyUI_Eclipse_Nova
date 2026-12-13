@@ -4,9 +4,6 @@
 # If one batch is longer, the remaining frames are appended at the end.
 #
 
-import torch  # type: ignore
-import comfy.utils  # type: ignore
-
 from comfy_api.latest import io  # type: ignore
 from ..core import CATEGORY
 from ..core.logger import log

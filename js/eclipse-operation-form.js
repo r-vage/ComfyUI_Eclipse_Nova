@@ -184,18 +184,21 @@ export class OperationForm {
         for (const item of this.controller.root.querySelectorAll('[data-section-summary]')) item.textContent = item.title = this.summary(item.dataset.sectionSummary);
     }
     annotation(parent) {
-        const bar = element('div', 'en-panel-bar'), editing = this.state.editor.editNote === true;
-        const toggle = button(editing ? 'Preview' : 'Edit', editing ? 'Preview note' : 'Edit note', () => this.edit(state => { state.editor.editNote = !editing; }));
-        bar.append(toggle); parent.append(bar);
-        if (editing) {
+        if (this.state.editor.editNote === true) {
             const input = element('textarea', 'en-operation-note'); input.setAttribute('aria-label', 'Markdown note');
             input.value = this.params.text; input.dataset.field = 'note';
             input.oninput = () => this.edit(state => { state.config.parameters.text = input.value; }, false);
+            input.onkeydown = event => {
+                if (event.key !== 'Escape' || event.isComposing) return;
+                event.preventDefault();
+                input.blur();
+            };
             input.onblur = () => queueMicrotask(() => { if (input.isConnected && this.state.editor.editNote) this.edit(state => { state.editor.editNote = false; }); });
             parent.append(input);
         } else {
             const preview = element('div', 'en-operation-note comfy-markdown-content');
             preview.setAttribute('aria-label', 'Markdown note'); preview.tabIndex = 0;
+            preview.setAttribute('aria-description', 'Double-click or press Enter to edit');
             const render = app.extensionManager?.renderMarkdownToHtml;
             try {
                 if (!render) throw Error('Markdown renderer unavailable');
@@ -203,7 +206,16 @@ export class OperationForm {
             } catch {
                 preview.textContent = this.params.text; preview.style.whiteSpace = 'pre-wrap';
             }
-            preview.ondblclick = () => { this.edit(state => { state.editor.editNote = true; }); this.controller.root.querySelector('textarea')?.focus(); };
+            const editNote = () => {
+                this.edit(state => { state.editor.editNote = true; });
+                this.controller.root.querySelector('textarea')?.focus({ preventScroll: true });
+            };
+            preview.ondblclick = editNote;
+            preview.onkeydown = event => {
+                if (event.target !== preview || event.key !== 'Enter' || event.isComposing) return;
+                event.preventDefault();
+                editNote();
+            };
             preview.addEventListener('wheel', event => {
                 const max = preview.scrollHeight - preview.clientHeight;
                 if ((event.deltaY < 0 && preview.scrollTop > 0) || (event.deltaY > 0 && preview.scrollTop < max - 1)) event.stopPropagation();

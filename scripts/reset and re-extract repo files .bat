@@ -52,8 +52,8 @@ if "%RESET_CONFIGS%"=="y" (
     echo   Skipping config.json (preserved)
 )
 
-REM Remove the Eclipse user-folder migration marker so migration re-runs on next startup
-for %%M in (.migrated) do (
+REM Clear installation history for the requested reset. Keep theme and sampler records.
+for %%M in (.migrated .defaults\.manifest.json) do (
     if exist "%ECLIPSE_DIR%\%%M" (
         del /F /Q "%ECLIPSE_DIR%\%%M"
         echo   Removed %%M

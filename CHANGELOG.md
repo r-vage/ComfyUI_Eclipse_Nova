@@ -1,5 +1,36 @@
 # Changelog
 
+## 2026-12-13
+
+### Version: 1.2.0
+
+- **Feat**
+  - Link the theme and optional manual recoloring setting with Eclipse Advanced, Smart Model Loader Nova and SmartLLM Nova. Each pack controls its own nodes when unlinked. Disabling manual recoloring restores colors that have not been reset.
+  - Select a theme or click Apply current theme to reset the titles and backgrounds of every Nova node in the workflow, including subgraphs. Linked SmartLLM Nova nodes also reset on an explicit theme change or reapplication. Opening a workflow keeps saved colors by default.
+  - Edit Timeline, Scene and Audio independently in Shared template colors. The theme editor opens with every section collapsed.
+  - New nodes use the enabled title color from Shared template colors. Mode Bridge Set and Get use Bridge, ordinary Set/Get uses Pipe, and linked packs follow edits to the selected theme’s title colors.
+  - Connect the optional run_after input of Wildcard Processor or String Multiline to a gated branch to skip the editor when that branch is blocked.
+  - Move Mode Bridge Set and Mode Bridge Get from Tools to Set-Get. Existing workflows keep their node IDs.
+  - Markdown Note fits into smaller spaces without a toolbar. Double-click or press Enter to edit. Click outside or press Escape to preview your changes.
+- **Fix**
+  - Nova loads without torchaudio. Join requests it only when audio clips have different sample rates.
+  - Save the default file manifest atomically, preserve damaged records and retry blocked destinations independently. Respect deleted defaults on all installations and reinstall them after an explicit data reset.
+  - Use the bundled logging and appearance defaults if the configuration template is unavailable.
+  - Leave tooltip behavior in other ComfyUI panels unchanged.
+  - Prompt Review retains each SmartLLM story clip’s source picture through edits and picks up changed assignments even when the words stay the same.
+- **Chore**
+  - Remove unused media controls, panel labels and caption helpers. Drop the fonttools requirement and align the safetensors version range in both installers.
+  - Seed empty font folders with Allura, Oswald, Roboto and Share Tech Mono. Preserve existing local fonts.
+  - Video adjustments use PyAV 18.x starting at 18.1.1 on Python 3.11 and newer. Python 3.10 uses PyAV 17.x starting at 17.1.0.
+- **Breaking**
+  - String Multiline and Wildcard Processor each use one output. Switch between String and String List without rewiring. Opening an older workflow preserves all links and selects the mode of the connected output. When both were connected, they share the saved mode or default to String.
+  - Dedicated video, audio and character nodes have moved to ComfyUI Eclipse Advanced. Use the Advanced suffix for moved nodes. 
+  - Removed the media-specific endpoints, panels, prompt defaults and optional transcription dependencies. Baseline image, prompt, sampler, pipe, routing and canvas nodes keep their existing IDs.
+- **Changed files**
+  - .defaults/config.json.example
+  - py/, core/, js/, .defaults/prompts/, .defaults/themes/, fonts/, licenses/, scripts/
+  - prestartup_script.py, pyproject.toml, requirements.txt, requirements-qwen.txt
+
 ## 2026-12-11
 
 ### Version: 1.1.3

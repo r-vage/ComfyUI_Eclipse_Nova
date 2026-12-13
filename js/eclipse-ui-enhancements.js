@@ -177,7 +177,7 @@ if ((app.registerExtension({
         name: 'EclipseNova.LogLevel',
         async init(appRef) {
             const config = await loadEclipseConfig();
-            const currentLevel = config.log_level || 'warning';
+            const currentLevel = config.log_level || 'info';
             let initialized = false;
             appRef.ui.settings.addSetting({
                 id: 'EclipseNova.LogLevel',
@@ -259,7 +259,7 @@ if ((app.registerExtension({
                 category: [...GENERIC_SETTINGS_CATEGORY, 'UseSliders'],
                 name: '🎚️ Use Sliders',
                 type: 'boolean',
-                tooltip: 'Add sliders to bounded numeric fields in Eclipse Nova panels (steps, cfg, denoise, image adjustments, etc.). Applies immediately. Exact values can still be typed; seeds keep their text controls.',
+                tooltip: 'Add sliders to bounded numeric fields in Eclipse Nova panels (steps, cfg, denoise, etc.). Applies immediately. Exact values can still be typed; seeds keep their text controls.',
                 defaultValue: currentVal,
                 sortOrder: 100,
                 async onChange(val) {

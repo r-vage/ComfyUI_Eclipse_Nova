@@ -8,7 +8,7 @@ import numpy as np  # type: ignore
 import torch  # type: ignore
 from PIL import Image, ImageFilter  # type: ignore
 
-from typing import Any, Optional, Union
+from typing import Any, Optional
 
 # ---------------------------------------------------------------------------
 # Tensor ↔ PIL conversion

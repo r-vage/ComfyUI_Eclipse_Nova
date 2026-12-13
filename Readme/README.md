@@ -14,7 +14,7 @@ folders. Nova nodes use `[Eclipse Nova]` IDs and the **🌒 Eclipse Nova** menu.
 | [Node designs](Node_Design.md) | Neutral and colored palettes; theme editor with color pickers, preview, Save and Save As; custom JSON themes and saved node colors |
 | [Operation panels](Operation_Panels.md) | Compact image-batch, tile, timing, text and folder tools; connected value overrides |
 | [Previews and review controls](DOM_Previews.md) | Pause and continue the current run in Show Any Stop, preview images and masks, or run up to either node |
-| [Media tools](Media_Tool_Panels.md) | Image Convert, Crop by Mask and System Audio Recorder panels |
+| [Media tools](Media_Tool_Panels.md) | Image Convert and Crop by Mask panels |
 
 ## Prompts and text
 
@@ -22,9 +22,9 @@ folders. Nova nodes use `[Eclipse Nova]` IDs and the **🌒 Eclipse Nova** menu.
 | --- | --- |
 | [Smart Prompt](Smart_Prompt.md) | Editable folder/file lists, searchable choices, drag ordering, refresh and local/input seeds |
 | [Seed and Dual Seed](Seed.md) | Exact Image/Prompt seed controls, shared 32/64-bit range and 50-entry result histories |
-| [Wildcard Processor](Wildcard_Processor.md) | Populate/Fixed modes, Prompt/Result/Seed sections, substitutions and string/list outputs |
+| [Wildcard Processor](Wildcard_Processor.md) | Populate/Fixed modes, Prompt/Result/Seed sections, substitutions and a switchable String / String List output |
 | [Prompt Review](Prompt_Review.md) | Display incoming prompts, optionally pause to edit them, and continue the same run |
-| [String Multiline](String_Multiline.md) | Text or filtering patterns, preview, Stop, prefix input and per-line list output |
+| [String Multiline](String_Multiline.md) | Switch one output between full text and a list of lines, with an optional prefix, filtering, preview and Stop |
 | [Prompt Styler](Prompt_Styler.md) | Style libraries, positive/negative controls, underscore removal and queue-aware index actions |
 | [Prompt Forge panel](Prompt_Forge_Panel.md) | Mode bar, pinnable text sections, generation controls and seed overrides |
 | [Prompt Forge corpus](Danbooru_Prompt_Forge.md) | Local tag lists, category/rating pools and offline corpus preparation |
@@ -52,8 +52,8 @@ regular queues.
 | Guide | What it covers |
 | --- | --- |
 | [Image loaders](Image_Loaders.md) | Load Image grid/upload/metadata and Load Files From Folder Single/Range/Step modes |
+| [Image Filter Adjustments Advanced](Image_Adjustments.md) | Grade images, native footage and exact frame timelines, with optional model upscaling |
 | [Image Resize](Image_Resize.md) | Mode-specific controls, padding color and optional width/height priority |
-| [Image adjustments](Image_Adjustments.md) | Softening, upscale, reference color match, color/detail/grade, sharpening and finish effects |
 | [Text and Image FX](Image_FX.md) | Typography, compositing, effects and color pickers |
 | [Selection and comparison](Image_Review.md) | Ordered Image Selector review and Image Comparer Slide/Click modes |
 | [Batch selection and slicing](Batch_Selection_Slice_Dice.md) | Keep images, filenames and other list data aligned through curation |
@@ -64,38 +64,12 @@ Load Image’s **Generation settings** section lets you choose which available
 sampler values, prompts and seed enter its pipe. It does not load models from
 image metadata.
 
-## Audio and video
-
-| Guide | What it covers |
-| --- | --- |
-| [Load Audio](Load_Audio.md) | File or connected audio, auditioning, trim inputs and optional review |
-| [System Audio Recorder](System_Audio_Recorder.md) | Manual system-output capture, silence trim, WAV/MP3 and retained-source updates |
-| [Load / Preview / Split Video](Load_Video.md) | Editable clip slots beside the preview, per-clip trims, input overrides and timing-preserving extraction |
-| [Scene and motion analysis](Scene_Analysis.md) | CPU scene detection, cut limits, bounded disk sampling, SmartLLM motion/T2V descriptions and separate H3 part prompts |
-| [Image Timeline Video](Image_Timeline_Video.md) | PIPE renderer and IO, manual image slots or Image Selector, per-image crop/blending and selected metadata, even/quiet-gap/manual timing for captions or saving |
-| [Upscale Video](Upscale_Video.md) | Integrated model selection, bounded frame batches, source timing and audio |
-| [Save Video with Generation Data](Save_Video_Data.md) | IMAGE/VIDEO/timeline saving, output and encoding controls, trim/loop behavior and metadata |
-| [Lyric Captions](Lyric_Captions.md) | Black preview, lyric and timing corrections, saved reviews and final overlay |
-| [Frame timelines](Frame_Timeline.md) | RAM/disk append/trim, saved runs, H3 resume from a part, sampling seeds and preview/export |
-| [MiniMax H3 planning](MiniMax_H3_Audio_Planner.md) | Video Timeline Planner with Audio Plan Step and Segmented Conditioning for H3 lip-sync |
-| [MiniMax H3 native clips](MiniMax_H3_Clips.md) | Text, visual-reference and first/last-image generation, optional loaded/reference/generated audio and disk VIDEO loops |
-
-## Character workflows
-
-All character tools are under **Eclipse Nova → Character**.
-
-| Guide | What it covers |
-| --- | --- |
-| [Character references and sheets](Character_Reference_Nodes.md) | Prepare/Select/Pack roles, sheet assembly, manual/automatic crops and reports |
-| [Character Shot Planner](Character_Shot_Planner.md) | Planner sections, connected overrides, persistent reservations, replay and aligned prompt/seed lists |
-
 ## Routing, pipes and utilities
 
 | Guide | What it covers |
 | --- | --- |
 | [Set/Get and Mode Bridge](Set_Get_Bridge.md) | Named channels, subgraph scope and wireless mute/bypass control |
 | [Get First / Get All Active](GetFirst_GetAllActive.md) | Priority routing, shared chains, per-member choices and positional output wiring |
-| [Eclipse loops](Loops.md) | Sequential analysis/render loops, accumulated previews, live stop buttons outside subgraphs, saved input recovery, per-part prompt editing and part limits |
 | [Utilities](Utility_Nodes.md) | Switches, joiners, pipe merging, cleanup, string helpers and timing utilities |
 
 Try the bundled [Get All Active shared-chain preview](../Workflows/README.md) to

@@ -48,7 +48,7 @@ Video always includes frame rate. Additional Include buttons enable:
 | **VHS** | Frame load cap, Skip first frames and Select every nth. A cap of 0 means no limit. |
 | **Context** | Context length; initially enabled in Video mode. With VHS enabled, adds Skip contexts and its After queue control. |
 | **Loop** | Loop count and overlap. Enables Context and prevents disabling it while Loop is active. |
-| **Duration** | Duration metadata in seconds, from 0 to 180, or `-1` to request the available reference duration in Video Timeline Duration. |
+| **Duration** | Duration metadata in seconds, from 0 to 180, or `-1` to request the available reference duration in Eclipse Advanced’s Video Timeline Duration node. |
 
 Duration defaults to **15 seconds**. **Pipe Out Smart Folder** passes the value through, including zero. For source-led timing, choose **Source clip lengths** in **Video Timeline Duration**. A seconds-based reference trim uses a positive duration or `-1` for the whole reference.
 

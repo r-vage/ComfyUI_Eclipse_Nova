@@ -1,7 +1,9 @@
 # Bounded pixel readers for native VIDEO objects. Timing never uses average FPS.
 
+import errno
 import os
 import tempfile
+import weakref
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass
@@ -13,7 +15,7 @@ import torch
 from comfy_api.latest import InputImpl
 from comfy_api.latest._util import normalize_crop_rect
 
-from .video_loader import (
+from .video_decode import (
     _normalize_component_audio,
     _open,
     _pixels,
@@ -21,16 +23,34 @@ from .video_loader import (
     extract_audio,
     scan_video,
 )
-from .video_timing import VideoTiming, check_media_interrupt, join_timing
+from .video_timing import VideoTiming, check_media_interrupt, encode_timed_video
+
+
+class TemporaryVideo(InputImpl.VideoFromFile):
+    def __init__(self, path, *, preview_compatible=True):
+        super().__init__(path)
+        self.preview_compatible = preview_compatible
+        self._cleanup = weakref.finalize(self, self._remove, path)
+
+    @classmethod
+    def cached_output(cls, path, *, preview_compatible=True):
+        from .cache_artifacts import record_artifacts
+
+        video = cls(path, preview_compatible=preview_compatible)
+        record_artifacts(video, (path,))
+        return video
+
+    @staticmethod
+    def _remove(path):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
 
 
 def encode_processed_video(media, source, frames, prefix):
     """Write processed RGB or RGBA tensors on the source's frame and audio clocks."""
     import folder_paths
-
-    from .frame_timeline import raise_storage_error
-    from .video_helpers import TemporaryVideo
-    from .video_timing import encode_timed_video
 
     directory = folder_paths.get_temp_directory()
     path = None
@@ -54,7 +74,9 @@ def encode_processed_video(media, source, frames, prefix):
     except BaseException as error:
         if path is not None:
             TemporaryVideo._remove(path)
-        raise_storage_error(error, directory)
+        if isinstance(error, OSError) and (error.errno in (errno.ENOSPC, getattr(errno, "EDQUOT", -1))
+                                          or getattr(error, "winerror", None) in (39, 112)):
+            raise OSError(error.errno, f"Insufficient space for adjusted video in {directory}: {error}") from error
         raise
 
 
@@ -70,8 +92,6 @@ class VideoFrameSource:
 
 
 def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False):
-    from .frame_timeline import FrameTimeline
-    from .video_clip_append import MemoryClipVideo
 
     def audio_format(audio):
         return (audio["sample_rate"], audio["waveform"].shape[1]) if preserve_audio_format and audio else (48000, 2)
@@ -79,26 +99,17 @@ def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False)
     def component_audio(audio, duration):
         return audio if preserve_audio_format else _normalize_component_audio(audio, duration)
 
-    if isinstance(video, FrameTimeline):
-        if video.channels != 3 or not len(video):
-            raise ValueError("Video upscaling requires a nonempty RGB frame timeline")
-        timing = VideoTiming.constant(len(video), video.fps)
-        return VideoFrameSource(video.width, video.height, timing,
-                                lambda: iter(video), lambda: None, False)
-
-    if isinstance(video, MemoryClipVideo):
-        width, height = video.get_dimensions()
-        timing = VideoTiming.constant(video.get_frame_count(), video.get_frame_rate())
-        recording = video.soundtrack or next((audio for _, audio in video.chunks if audio is not None), None)
-        return VideoFrameSource(width, height, timing,
-            lambda: (frame for images, _ in video.chunks for frame in images),
-            lambda: component_audio(video.get_audio(), timing.duration), recording is not None, audio_format(recording))
+    reader = getattr(video, "eclipse_frame_source", None)
+    if callable(reader):
+        source = reader(preserve_audio_format=preserve_audio_format, allow_alpha=allow_alpha)
+        return VideoFrameSource(source.width, source.height, VideoTiming(tuple(source.timing.durations)),
+                                source.frames, source.audio, source.has_audio, source.audio_format)
     if isinstance(video, InputImpl.VideoFromList):
         parts = [video_frame_source(item, preserve_audio_format=preserve_audio_format, allow_alpha=allow_alpha)
                  for item in video.videos]
         if len({(item.width, item.height) for item in parts}) != 1:
-            raise ValueError("VIDEO clips must have matching dimensions before upscaling")
-        timing = join_timing((index, item.timing) for index, item in enumerate(parts))
+            raise ValueError("VIDEO clips must have matching dimensions before grading")
+        timing = VideoTiming(tuple(duration for item in parts for duration in item.timing.durations))
         has_audio = video.complete_audio is not None or any(item.has_audio for item in parts)
         formats = {item.audio_format for item in parts if item.has_audio}
         rate, channels = (next(iter(formats)) if video.complete_audio is None and len(formats) == 1
@@ -203,7 +214,7 @@ def video_frame_source(video, *, preserve_audio_format=False, allow_alpha=False)
         components = video.get_components()
         images = components.images
         if (components.alpha is not None and not allow_alpha) or video.get_color_space() not in ("sRGB", "auto"):
-            raise ValueError("Video upscaling requires SDR RGB; convert HDR or composite alpha first")
+            raise ValueError("Video adjustments require SDR RGB; convert HDR or composite alpha first")
         if images.ndim != 4 or images.shape[-1] not in ((3, 4) if allow_alpha else (3,)) or not len(images):
             raise ValueError("VIDEO components must contain a nonempty RGB image batch")
         timing = VideoTiming.constant(len(images), components.frame_rate)

@@ -12,7 +12,8 @@ export class WildcardState extends SeedState {
         super(); this.config = typeof raw === 'string' ? JSON.parse(raw) : clone(raw);
         this.spec = spec; this.editor = clone(editor);
         const c = this.config, keys = ['version', 'mode', 'texts', 'seed'];
-        if (!c || c.version !== 1 || Object.keys(c).length !== keys.length || Object.keys(c).some(key => !keys.includes(key))
+        if (c?.as_list !== undefined) keys.push('as_list');
+        if (!c || (c.as_list !== undefined && typeof c.as_list !== 'boolean') || c.version !== 1 || Object.keys(c).length !== keys.length || Object.keys(c).some(key => !keys.includes(key))
             || !['populate', 'fixed'].includes(c.mode) || !c.texts || Object.keys(c.texts).length !== 2
             || ['prompt', 'result'].some(key => typeof c.texts[key] !== 'string')
             || !c.seed || Object.keys(c.seed).length !== 3 || typeof c.seed.value !== 'string'
@@ -22,6 +23,7 @@ export class WildcardState extends SeedState {
     }
     value() { return JSON.stringify(this.config); }
     result() { return this.config.mode === 'fixed' ? this.config.texts.result : this.editor.preview?.text ?? ''; }
+    toggleOutput() { this.config.as_list = !this.config.as_list; }
     setMode(mode) {
         if (!['populate', 'fixed'].includes(mode) || mode === this.config.mode) return;
         if (mode === 'fixed' && typeof this.editor.preview?.text === 'string') this.config.texts.result = this.editor.preview.text;
