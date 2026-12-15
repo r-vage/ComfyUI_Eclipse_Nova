@@ -28,7 +28,7 @@ export function createNodeDesign({ app, api, settingId, category, route, prefix,
     const decoratedGraphs = new WeakSet();
     const decoratedNodes = new WeakSet();
     const titleKey = `${dataset}Title`, backgroundKey = `${dataset}Background`, restoreKey = `${dataset}Restore`;
-    const manualKey = `${dataset}ManualColors`;
+    const legacyManualKey = `${dataset}ManualColors`;
     const scopes = { theme_manual_colors: false, theme_regular_nodes: false, theme_groups: false };
     const normalize = value => typeof value === 'string' ? value.toLowerCase().replace(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/, '#$1$1$2$2$3$3') : value;
     const ownedId = node => [node.comfyClass, node.type, node.constructor?.type]
@@ -37,27 +37,8 @@ export function createNodeDesign({ app, api, settingId, category, route, prefix,
     const isDefaultColor = (field, value) => value != null && normalize(value) === normalize(
         globalThis.LiteGraph?.[field === 'color' ? 'NODE_DEFAULT_COLOR' : 'NODE_DEFAULT_BGCOLOR']);
 
-    function restoreManualColor(node, field, key) {
-        const properties = node.properties;
-        const manual = properties?.[manualKey];
-        if (!manual || !Object.hasOwn(manual, field)) return;
-        if (normalize(node[field]) === normalize(properties[key])) node[field] = manual[field];
-        delete manual[field];
-        if (!Object.keys(manual).length) delete properties[manualKey];
-        properties[key] = null;
-    }
-
-    function applyNodeColor(node, field, key, value, created) {
+    function applyNodeColor(node, field, key, value, created, state) {
         const properties = node.properties ??= {};
-        const manual = properties[manualKey];
-        if (manual && Object.hasOwn(manual, field)) {
-            if (scopes.theme_manual_colors && normalize(node[field]) === normalize(properties[key])) {
-                properties[key] = node[field] = value;
-                return false;
-            }
-            // A newer manual edit takes precedence over the stored original.
-            restoreManualColor(node, field, key);
-        }
         const current = normalize(node[field]);
         const previous = properties[key] !== undefined ? properties[key] : properties[restoreKey]?.applied?.[field];
         // Only untouched defaults follow the theme. Saved colors without a marker
@@ -65,12 +46,17 @@ export function createNodeDesign({ app, api, settingId, category, route, prefix,
         const automatic = !current || (previous !== undefined
             ? previous !== null && current === normalize(previous)
             : created && isDefaultColor(field, current));
-        if (!automatic && scopes.theme_manual_colors) {
-            (properties[manualKey] ??= {})[field] = node[field];
+        if (automatic || scopes.theme_manual_colors) {
+            if (state) {
+                // Only opting out of Theme regular nodes restores non-pack colors.
+                if (!automatic) state.original[field] = node[field];
+                state.applied[field] = value;
+            }
+            properties[key] = node[field] = value;
+        } else {
+            if (state) delete state.applied[field];
+            properties[key] = null;
         }
-        if (automatic || scopes.theme_manual_colors) properties[key] = node[field] = value;
-        else properties[key] = null;
-        return automatic;
     }
 
     function restoreColors(item, container, fields, key = restoreKey) {
@@ -94,7 +80,7 @@ export function createNodeDesign({ app, api, settingId, category, route, prefix,
             if (!info || (!ownedId(this) && !scopes.theme_regular_nodes && !info.properties?.[restoreKey])) return result;
             // LiteGraph merges properties, so constructor-applied theme markers
             // otherwise survive even when the saved workflow never contained them.
-            for (const key of [titleKey, backgroundKey, restoreKey, manualKey]) {
+            for (const key of [titleKey, backgroundKey, restoreKey]) {
                 if (!Object.hasOwn(info.properties ?? {}, key)) delete this.properties?.[key];
             }
             for (const field of ['color', 'bgcolor']) {
@@ -108,10 +94,10 @@ export function createNodeDesign({ app, api, settingId, category, route, prefix,
     function applyNodeDesign(node, created = false, reset = false) {
         const id = ownedId(node);
         if (!active || excludeNode(node)) return false;
+        // Discard backups from older workflows without changing the visible colors.
+        delete node.properties?.[legacyManualKey];
         if (!id && !scopes.theme_regular_nodes) {
             if (scopeControls && node.properties?.[restoreKey]) {
-                restoreManualColor(node, 'color', titleKey);
-                restoreManualColor(node, 'bgcolor', backgroundKey);
                 restoreColors(node, node.properties, ['color', 'bgcolor']);
                 for (const key of [titleKey, backgroundKey]) {
                     if (node.properties[key] !== null) delete node.properties[key];
@@ -132,7 +118,6 @@ export function createNodeDesign({ app, api, settingId, category, route, prefix,
             ? active.node.category_titles?.bridge ?? active.node.title : menuTitleColor(node, active.node);
         if (id && reset) {
             const properties = node.properties ??= {};
-            delete properties[manualKey];
             properties[titleKey] = node.color = title;
             properties[backgroundKey] = node.bgcolor = active.node.background;
             return true;
@@ -141,11 +126,7 @@ export function createNodeDesign({ app, api, settingId, category, route, prefix,
             ['color', titleKey, title],
             ['bgcolor', backgroundKey, active.node.background],
         ]) {
-            const automatic = applyNodeColor(node, field, key, value, created);
-            if (state) {
-                if (automatic) state.applied[field] = node[field];
-                else delete state.applied[field];
-            }
+            applyNodeColor(node, field, key, value, created, state);
         }
         return true;
     }
@@ -310,7 +291,7 @@ export function createNodeDesign({ app, api, settingId, category, route, prefix,
             },
         });
         const optionsToRegister = [
-            ['theme_manual_colors', 'ManualColors', 'Recolor manually colored nodes', 'Temporarily recolor manual colors on workflow load. Turn off to restore them. Explicit theme selection clears Nova overrides.'],
+            ['theme_manual_colors', 'ManualColors', 'Recolor manually colored nodes', 'Apply the selected theme to manually colored nodes now and when opening workflows. Turn this off to keep the applied colors and allow new manual edits.'],
         ];
         if (scopeControls) {
             optionsToRegister.push(

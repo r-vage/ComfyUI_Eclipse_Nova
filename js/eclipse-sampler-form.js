@@ -5,6 +5,12 @@ import { seedControls } from './eclipse-panel-seed-controls.js';
 import { detectionMode, detectionSections, detectionSummary, colorMatchSection } from './eclipse-detailer-form.js';
 import { SamplerPresets } from './eclipse-sampler-presets.js';
 
+function secondStageMode(p) {
+    if (p.second_start === 0 && p.second_end === 0) return 'skip';
+    if (p.second_start > 0 && p.second_start === p.second_end) return 'denoise';
+    return 'range';
+}
+
 export class SamplerForm {
     constructor(controller) {
         this.controller = controller; this.menu = new SearchMenu();
@@ -124,8 +130,10 @@ export class SamplerForm {
                 control.dataset.field = key;
                 if (key === 'second_scheduler' && p.qwen_schedule) { control.disabled = true; control.title = 'Qwen schedule supplies sigmas for Stage 2 at its actual resolution.'; }
             }
-            for (const key of ['second_steps', 'second_cfg']) this.number(numbers, key);
-            this.number(numbers, 'second_denoise', 'en-panel-field', p.second_start !== 0);
+            const mode = secondStageMode(p);
+            this.number(numbers, 'second_steps', 'en-panel-field', mode !== 'range');
+            this.number(numbers, 'second_cfg');
+            this.number(numbers, 'second_denoise', 'en-panel-field', mode !== 'denoise');
             group.append(selectors, numbers); this.stageRange(group, true);
         });
         for (const [key, enabled, title, prefix] of [
@@ -222,8 +230,19 @@ export class SamplerForm {
             if (summary !== null) return summary;
         }
         if (this.state.spec.profile === 'advanced') {
-            if (key === 'sampler' && p.two_stage) return `${p.sampler_name} · ${p.start_step}–${p.end_step} / ${p.steps}`;
-            if (key === 'stage2') return `${p.second_sampler_name} · ${p.second_start}–${p.second_end} / ${p.second_steps}${p.second_start === 0 ? ` · ${p.second_denoise} denoise` : ''}`;
+            if (key === 'sampler' && p.two_stage) {
+                if (p.start_step === 0 && p.end_step === 0) return 'Skipped · use input latent';
+                return `${p.sampler_name} · ${p.start_step}–${p.end_step} / ${p.steps}`;
+            }
+            if (key === 'stage2') {
+                const mode = secondStageMode(p);
+                if (mode === 'skip') return 'Skipped';
+                if (mode === 'denoise') {
+                    const strength = p.allow_overwrite ? `pipe or ${p.second_denoise}` : p.second_denoise;
+                    return `${p.second_start} steps · ${strength} denoise`;
+                }
+                return `${p.second_sampler_name} · ${p.second_start}–${p.second_end} / ${p.second_steps}`;
+            }
             if (key === 'qwen') return `${p.qwen_dynamic ? 'Dynamic' : 'Fixed'} · terminal ${p.qwen_terminal}`;
             if (key === 'dit') return `Double ${p.dit_double_layers || 'none'} · single ${p.dit_single_layers || 'none'}`;
             if (key === 'detail') return `${p.detail_amount} · ${p.detail_start}–${p.detail_end}`;
@@ -241,7 +260,11 @@ export class SamplerForm {
     }
     syncSummaries() {
         const denoise = this.controller.root.querySelector('[data-field="second_denoise"]');
-        if (denoise) denoise.disabled = this.state.config.parameters.second_start !== 0;
+        if (denoise) {
+            const mode = secondStageMode(this.state.config.parameters);
+            denoise.disabled = mode !== 'denoise';
+            this.controller.root.querySelector('[data-field="second_steps"]').disabled = mode !== 'range';
+        }
         for (const label of this.controller.root.querySelectorAll('[data-section-summary]')) {
             label.textContent = label.title = this.summary(label.dataset.sectionSummary);
         }

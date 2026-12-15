@@ -250,48 +250,20 @@ class RvPipe_IO_SliceDice(io.ComfyNode):
             pipe, parsed_indices, image_list if image_list is not None else image,
         ) if pipe is not None else [None]
 
-        # Calculate total batch size from all connected inputs to determine the expansion factor.
-        sizes = []
-        def get_tensor_size(t):
-            if isinstance(t, torch.Tensor):
-                return t.shape[0]
-            return 0
-
-        if image is not None:
-            if isinstance(image, list):
-                sizes.append(sum(get_tensor_size(img) for img in image if img is not None))
-            else:
-                sizes.append(get_tensor_size(image))
-                
-        if image_list is not None:
-            if isinstance(image_list, list):
-                sizes.append(len(image_list))
-            else:
-                sizes.append(get_tensor_size(image_list))
-                
-        if latents is not None:
-            if isinstance(latents, list):
-                total = 0
-                for lat in latents:
-                    if isinstance(lat, dict) and "samples" in lat:
-                        total += get_tensor_size(lat["samples"])
-                    else:
-                        total += 1
-                sizes.append(total)
-            elif isinstance(latents, dict) and "samples" in latents:
-                sizes.append(get_tensor_size(latents["samples"]))
-                
-        if filenames is not None:
-            if isinstance(filenames, list):
-                sizes.append(len(filenames))
-
-        total_batch_size = max(sizes) if sizes else 0
+        # Count actual samples, including lists of batches. Selection length
+        # alone cannot tell us whether the first N picks share a source.
+        flat_images = flatten_images(image)
+        flat_img_list = flatten_images(image_list)
+        individual_latents = [
+            sample for latent in (flatten_latents(latents) or [])
+            for sample in split_latent(latent)
+        ]
+        filenames_flat = flatten_texts(filenames, preserve_empty=True)
+        total_batch_size = max(len(flat_images), len(flat_img_list), len(individual_latents), len(filenames_flat or []))
 
         def get_mapped_indices(B, indices, total_batch_size):
             if B <= 0:
                 return []
-            if B == len(indices) and indices == list(range(B)):
-                return list(range(B))
             if total_batch_size > 0 and total_batch_size >= B:
                 factor = total_batch_size // B
             else:
@@ -307,20 +279,15 @@ class RvPipe_IO_SliceDice(io.ComfyNode):
 
         # Resolve image
         sliced_image = None
-        if image is not None:
-            flat_images = flatten_images(image)
-            if flat_images:
-                mapped = get_mapped_indices(len(flat_images), parsed_indices, total_batch_size)
-                selected_imgs = [flat_images[idx] for idx in mapped]
-                sliced_image = cat_and_fit_images(selected_imgs, log_prefix=_LOG_PREFIX)
+        if flat_images:
+            mapped = get_mapped_indices(len(flat_images), parsed_indices, total_batch_size)
+            selected_imgs = [flat_images[idx] for idx in mapped]
+            sliced_image = cat_and_fit_images(selected_imgs, log_prefix=_LOG_PREFIX)
 
-        # Resolve image_list
         sliced_image_list = None
-        if image_list is not None:
-            flat_img_list = flatten_images(image_list)
-            if flat_img_list:
-                mapped = get_mapped_indices(len(flat_img_list), parsed_indices, total_batch_size)
-                sliced_image_list = [flat_img_list[idx] for idx in mapped]
+        if flat_img_list:
+            mapped = get_mapped_indices(len(flat_img_list), parsed_indices, total_batch_size)
+            sliced_image_list = [flat_img_list[idx] for idx in mapped]
 
         # Cross-populate if only one of them is provided
         if sliced_image is not None and sliced_image_list is None:
@@ -330,14 +297,9 @@ class RvPipe_IO_SliceDice(io.ComfyNode):
 
         # Resolve and slice latents
         sliced_latents = None
-        if latents is not None:
-            latents_flat = flatten_latents(latents)
-            if latents_flat:
-                individual_latents = []
-                for lat in latents_flat:
-                    individual_latents.extend(split_latent(lat))
-                mapped = get_mapped_indices(len(individual_latents), parsed_indices, total_batch_size)
-                sliced_latents = [individual_latents[idx] for idx in mapped]
+        if individual_latents:
+            mapped = get_mapped_indices(len(individual_latents), parsed_indices, total_batch_size)
+            sliced_latents = [individual_latents[idx] for idx in mapped]
 
         # Resolve and slice conditioning
         sliced_pos_cond = slice_conditioning(pos_cond, parsed_indices) if pos_cond is not None else None
@@ -364,16 +326,11 @@ class RvPipe_IO_SliceDice(io.ComfyNode):
         else:
             sliced_neg_txt = None
 
-        # Resolve and slice filenames
-        if filenames is not None:
-            filenames_flat = flatten_texts(filenames)
-            if filenames_flat is not None:
-                mapped = get_mapped_indices(len(filenames_flat), parsed_indices, total_batch_size)
-                sliced_filenames = [filenames_flat[idx] for idx in mapped]
-            else:
-                sliced_filenames = None
-        else:
-            sliced_filenames = None
+        # Keep blank filename positions aligned with the rest of each record.
+        sliced_filenames = None
+        if filenames_flat is not None:
+            mapped = get_mapped_indices(len(filenames_flat), parsed_indices, total_batch_size)
+            sliced_filenames = [filenames_flat[idx] for idx in mapped]
 
         # Handle replication if N > 1 and outputs have size 1
         N = len(parsed_indices)

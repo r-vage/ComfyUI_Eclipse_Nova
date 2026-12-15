@@ -31,7 +31,7 @@ The screenshots show the Amber theme; Neutral is the default.
 | Work with… | Guides |
 | --- | --- |
 | Prompts and text | [Smart Prompt](Readme/Smart_Prompt.md), [Wildcard Processor](Readme/Wildcard_Processor.md), [String Multiline](Readme/String_Multiline.md), [Prompt Styler](Readme/Prompt_Styler.md), [Prompt Forge](Readme/Prompt_Forge_Panel.md) |
-| Sampling and dimensions | [Sampler panels](Readme/Sampler.md), [Smart Folder](Readme/Smart_Folder.md), [Resolution Pipe](Readme/Resolution_Pipe.md) |
+| Sampling and dimensions | [Sampler panels](Readme/Sampler.md), [Eclipse KSampler Advanced](Readme/Advanced_Sampler.md), [Smart Folder](Readme/Smart_Folder.md), [Resolution Pipe](Readme/Resolution_Pipe.md) |
 | Images | [Loaders](Readme/Image_Loaders.md), [Resize](Readme/Image_Resize.md), [Adjustments](Readme/Image_Adjustments.md), [Text/Image FX](Readme/Image_FX.md), [Selection and comparison](Readme/Image_Review.md) |
 | Saving and metadata | [Save Images](Readme/Save_Images.md), [Read Prompt Files](Readme/ReadPromptFiles.md), [Save Prompt](Readme/Save_Prompt.md) |
 | Routing and review | [Set/Get and Bridge](Readme/Set_Get_Bridge.md), [Get First / Get All Active](Readme/GetFirst_GetAllActive.md), [Previews and Stop](Readme/DOM_Previews.md), [Prompt Review](Readme/Prompt_Review.md), [Utilities](Readme/Utility_Nodes.md) |
@@ -84,8 +84,10 @@ Bundled themes are extracted
 once from `.defaults/themes/`; edits and deletions in `themes/` survive updates.
 Selecting a design or clicking **Apply current theme** resets Nova titles and
 backgrounds in the whole workflow, including subgraphs. Opening a workflow keeps
-its saved colors by default. **Recolor manually colored nodes** temporarily
-overrides them on load. **Theme regular nodes** and **Theme groups** extend the theme to
+its saved colors by default. **Recolor manually colored nodes** applies the selected theme immediately and
+whenever you open a workflow. Turn it off to keep the applied colors and edit
+individual titles and backgrounds again. Save the workflow to keep your changes.
+**Theme regular nodes** and **Theme groups** extend the theme to
 other nodes and to groups. **Link Nova themes** shares the selection and manual
 recoloring preference with installed Eclipse Advanced, Smart Model Loader Nova
 and SmartLLM Nova packs. See [Node designs](Readme/Node_Design.md).
@@ -163,6 +165,7 @@ User-editable data lives inside this repository:
 | `styles/` | Prompt Styler CSV/JSON/TXT libraries |
 | `wildcards/` | Packaged wildcard examples; the engine also reads ComfyUI wildcard folders |
 | `patterns/` | Save Prompt content-rating terms |
+| `presets/samplers/` | Named [Eclipse KSampler Advanced presets](Readme/Advanced_Sampler.md#sampling-presets) |
 | `themes/` | Editable JSON themes and `custom/` overrides; extracted once |
 | `config.json` | Private Eclipse Nova configuration |
 | `.defaults/` | Distributed `.example` sources and a local installation manifest |

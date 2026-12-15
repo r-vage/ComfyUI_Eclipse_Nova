@@ -67,8 +67,16 @@ def advanced_editor_spec():
     for key, label, default in [("start_step", "Start step", 0), ("end_step", "Stop step", 12),
                                 ("second_start", "Start step", 9), ("second_end", "Stop step", 25)]:
         fields[key] = {"label": label, "default": default, "min": 0, "max": 10000, "step": 1, "integer": True}
+    for key in ("start_step", "end_step"):
+        fields[key]["tooltip"] = "Set Stage 1 Start and Stop to 0 to pass the input latent directly to optional upscale and Stage 2."
+    for key in ("second_start", "second_end"):
+        fields[key]["tooltip"] = (
+            "Set both to 0 to skip Stage 2. Equal positive values run that many steps with Denoise. "
+            "A lower Start than Stop selects a range of the Stage 2 schedule."
+        )
     for key in ("steps", "cfg", "sampler_name", "scheduler"):
         fields["second_" + key] = copy.deepcopy(fields[key])
+    fields["second_steps"]["tooltip"] = "Total schedule length for a Start to Stop range. Equal values supply their own step count."
     fields["second_steps"]["default"] = 25
     fields["second_scheduler"]["default"] = "beta"
     fields["second_seed"] = {"label": "Stage 2 seed (optional)", "default": "", "seed": True}
@@ -78,7 +86,7 @@ def advanced_editor_spec():
     fields.update(extra_fields())
     # Append to keep every existing IO KSampler socket index stable.
     fields["second_denoise"] = {"label": "Denoise", "default": 1.0, "min": 0, "max": 1, "step": 0.01,
-                                "tooltip": "Stage 2 denoise strength when Start step is 0, like a standard KSampler. Ignored when Start step is above 0 so continuation uses the full schedule. 0 skips Stage 2 sampling; any latent upscale still applies."}
+                                "tooltip": "Used when Stage 2 Start and Stop are equal and positive. With Use pipe settings on, a Stage 2 denoise input takes priority over loader denoise, then this value. Denoise 0 skips sampling and keeps optional latent upscale."}
     fields["decode"] = {"label": "Decode", "default": True,
                         "tooltip": "Decode the final image. Switch off to send the complete latent to a video or audio decoder."}
     return {"profile": "advanced", "fields": fields, "seedDefault": "42",
@@ -119,6 +127,10 @@ def default_configuration(profile):
     if profile != "settings":
         config["seed"] = {"value": editor_spec(profile)["seedDefault"], "policy": "fixed"}
     return config
+
+
+def skip_first_stage(values):
+    return values["two_stage"] and values["start_step"] == values["end_step"] == 0
 
 
 def validate_configuration(raw, profile):
@@ -180,9 +192,11 @@ def validate_configuration(raw, profile):
             if values[enabled] and values[prefix + '_start'] >= values[prefix + '_end']:
                 raise ValueError(f'{prefix}: Start must be below End.')
     if profile == "advanced" and values["two_stage"]:
-        for start, end, steps in [("start_step", "end_step", "steps"), ("second_start", "second_end", "second_steps")]:
-            if not 0 <= values[start] < min(values[end], values[steps]):
-                raise ValueError("Each stage needs start < stop and start < total steps.")
+        if not skip_first_stage(values) and values["start_step"] >= min(values["end_step"], values["steps"]):
+            raise ValueError("Stage 1 needs start < stop and start < total steps. Set both start and stop to 0 to skip it.")
+        start, stop = values["second_start"], values["second_end"]
+        if start != stop and start >= min(stop, values["second_steps"]):
+            raise ValueError("Stage 2 needs start below stop and total steps, or equal values for denoise or skip.")
     if profile == "detailer_auto":
         from .detailer_configuration import validate_integrated
         validate_integrated(values)

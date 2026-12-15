@@ -41,7 +41,7 @@ regular queues.
 
 | Guide | What it covers |
 | --- | --- |
-| [Advanced sampler](Advanced_Sampler.md) | PIPE-only standard/two-stage sampling and IO KSampler; optional latent upscale |
+| [Eclipse KSampler Advanced](Advanced_Sampler.md) | IO KSampler, presets, skipping stages, Stage 2 Denoise, step ranges and latent upscale |
 | [Sampler panels](Sampler.md) | Smart Sampler Settings, Eclipse KSampler and Detailer; pipe priority, seed controls and previews |
 | [Advanced Detailer](Integrated_Detailer.md) | Compact image/pipe detailer and IO node; external or YOLO detection, optional SAM2 and edge refinement |
 | [Smart Folder](Smart_Folder.md) | Output paths, image/video size, video timing and a separate Seed section |
@@ -94,10 +94,9 @@ does not provide the original Eclipse node IDs or install its companions.
 
 ## Quick answers
 
-**Change the colors:** open **Settings → Eclipse Nova → Appearance → Node design**.
-A selected theme styles controls and untouched node defaults. Saved custom titles
-and backgrounds remain, including on Float and routing nodes.
-See [Node designs](Node_Design.md).
+Choose a theme under **Settings → Eclipse Nova → Appearance → Node design**
+to reset all Nova node colors. Turn off **Recolor manually colored nodes** to
+keep the applied colors and edit individual nodes again. See [Node designs](Node_Design.md).
 
 **Edit prompt/style files:** use this pack’s `prompts/`, `styles/`, `wildcards/`
 and `patterns/` folders. Refresh the relevant node after editing. User-modified

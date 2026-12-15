@@ -42,7 +42,7 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
                   preview_mode="Preview", tiled_decode=False, tile_size=512,
                   latent=None, image=None, pipe=None, allow_overwrite=False,
                   *, prompt=None, extra_pnginfo=None, unique_id=None, alpha=True, sampling_function=None,
-                  decode=True, positive_only=False, classic=False):
+                  decode=True, positive_only=False, classic=False, latent_transform_only=False):
     def is_input_connected(key):
         if prompt is not None and unique_id is not None and unique_id in prompt:
             node_inputs = prompt[unique_id].get("inputs", {})
@@ -93,7 +93,7 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
     seed = resolve_val("seed", seed, default=42)
 
     # Enforce presence of required variables
-    if model is None:
+    if model is None and not latent_transform_only:
         raise ValueError(
             "Eclipse KSampler (Kargim): A 'model' must be provided either directly or via the input 'pipe'."
         )
@@ -101,7 +101,7 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
         raise ValueError(
             "Eclipse KSampler (Kargim): A 'vae' must be provided either directly or via the input 'pipe'."
         )
-    if positive is None:
+    if positive is None and not latent_transform_only:
         raise ValueError(
             "Eclipse KSampler (Kargim): A 'positive' conditioning must be provided either directly or via the input 'pipe'."
         )
@@ -187,12 +187,14 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
 
     # 1. Perform sampling
     latent_samples = resolved_latent["samples"]
-    latent_samples = comfy.sample.fix_empty_latent_channels(
-        model,
-        latent_samples,
-        resolved_latent.get("downscale_ratio_spacial", None),
-        resolved_latent.get("downscale_ratio_temporal", None),
-    )
+    # Skipping both advanced stages must preserve the input format even without a model.
+    if not latent_transform_only:
+        latent_samples = comfy.sample.fix_empty_latent_channels(
+            model,
+            latent_samples,
+            resolved_latent.get("downscale_ratio_spacial", None),
+            resolved_latent.get("downscale_ratio_temporal", None),
+        )
 
     if sampling_function is not None:
         samples = sampling_function(

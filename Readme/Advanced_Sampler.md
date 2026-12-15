@@ -1,7 +1,8 @@
 # Eclipse KSampler Advanced
 
-A PIPE-only sampler with standard and two-stage modes. The existing Eclipse
-KSampler remains available.
+Use **Eclipse KSampler Advanced** for standard sampling or two stages with
+optional latent upscale. See [Modes](#modes) to skip a stage or choose between
+a step range and Denoise.
 
 Connect **IO KSampler → Eclipse KSampler Advanced → IO KSampler**.
 The first IO node assembles the input; the second exposes the resulting image,
@@ -14,20 +15,20 @@ socket. Use IO Checkpoint Loader to extract those loader-specific fields. Connec
 win, including zero. Supplying a new image clears an inherited latent; supplying
 a new latent clears an inherited image. If both are present, sampling uses the latent.
 
-Supply a model, positive conditioning and either a latent or an image in the PIPE.
-Each active stage must use CFG 1 when negative conditioning is omitted. A VAE is
-required to encode an image or decode the final latent.
+Supply a latent or an image in the PIPE. Sampling requires a model and positive
+conditioning. Each active stage must use CFG 1 when negative conditioning is
+omitted. Skipping both stages allows latent upscale without a model or conditioning.
+A VAE is required to encode an image or decode the final latent.
 **Use pipe settings** uses supplied PIPE values for both stages, the seeds, optional upscale,
 preview, tiled decode, tile size and Alpha. Missing values stay local. With it off,
 all settings come from the panel. The switch itself is always controlled locally.
 
-IO KSampler exposes the stage, upscale and decode settings; the master switch and optional sampling sections remain local. `preview` is a
-boolean. The existing `steps`, `cfg`, `sampler_name`, `scheduler`, `denoise`
-and `seed` fields control standard sampling or Stage 1. Only Stage 2 has separate
-`second_*` settings; there is no duplicate Stage 1 set. On sampler output, basic
-fields describe the final stage; `sampling_stages` retains the full configuration.
-`second_denoise` is appended to IO KSampler's sockets, keeping existing connection
-indices unchanged. Older sampler configurations default this value to 1.0.
+IO KSampler exposes the stage, upscale and decode settings. The master switch
+and optional sampling sections remain local. `preview` is a boolean. The fields
+`steps`, `cfg`, `sampler_name`, `scheduler` and `seed` control standard sampling
+or Stage 1. Stage 2 has its own `second_*` settings. The `denoise` field controls
+standard sampling and can also supply Stage 2 Denoise. On output, the basic
+fields describe the final stage and `sampling_stages` retains the full configuration.
 Connecting a new base seed or offset clears an inherited
 Stage 2 seed unless a new Stage 2 seed is supplied at the same time.
 
@@ -90,22 +91,46 @@ KSampler nodes after this socket reordering.
 
 ## Modes
 
-- **Two-stage off:** standard sampling with the usual steps, CFG, sampler,
-  scheduler and denoise controls.
-- **Two-stage on:** each stage has its own total steps, sampler, scheduler, CFG,
-  start/stop steps, Add noise and Keep leftover noise. Stage 1 uses denoise 1.0,
-  matching ComfyUI's KSampler Advanced, and passes its latent to Stage 2.
-- **Stage 2 Denoise:** when Stage 2 starts at step 0, choose its denoise strength
-  just like a standard KSampler. The control uses increments of 0.01. When Start
-  step is above 0, the control is disabled and ignored: denoise stays 1.0 so the
-  start/stop range selects the full schedule. Its saved value is retained.
-  Denoise 0 skips Stage 2 sampling; any enabled latent upscale still applies.
-- **Latent upscale:** independent and on by default. When enabled in two-stage
-  mode, resize between the stages using the selected method and factor. This
-  option supports ordinary 4D image latents and 5D single-frame image latents,
-  including Krea2 and Qwen Image. Only width and height change; the batch,
-  channels and single-frame dimension are preserved. Multi-frame video and
-  nested latents remain unsupported by this option.
+With **Two-stage** off, the sampler uses the standard Steps, CFG, sampler,
+scheduler and Denoise controls. Turn it on to give each stage its own sampler,
+scheduler, CFG, **Add noise** and **Keep leftover noise** settings.
+
+| Start / Stop | Stage 1 | Stage 2 |
+|---|---|---|
+| 0 / 0 | Pass the input latent through | Skip sampling |
+| 5 / 5 | Invalid. Use a range or 0 / 0 | Run 5 steps at the selected Denoise |
+| 5 / 10 | Run steps 5 through 9 | Run steps 5 through 9 |
+| 0 / 5 | Run the first 5 steps | Run the first 5 steps |
+
+**Step ranges** use **Steps** for the full schedule length. When Start is below
+Stop, the sampler runs from Start up to, but excluding, Stop. Start must be
+below Steps. A Stop above Steps runs to the end of the schedule. A range uses
+denoise 1.0 even when the loader supplies a lower value.
+
+**Stage 2 Denoise** becomes available when Start and Stop are equal and positive.
+The panel disables **Steps** because the matching values already set the count.
+For example, `5 / 5` runs five steps even if **Steps** still shows 12.
+
+With **Use pipe settings** on, the sampler uses the first available value from this list.
+
+1. The dedicated `second_denoise` input on **IO KSampler**.
+2. The pipe’s `denoise` value, for example from **Smart Model Loader**.
+3. The local **Denoise** value in Stage 2.
+
+With **Use pipe settings** off, Stage 2 uses the local value. A Denoise of
+zero skips the pass. If you previously used `0 / 4` for a four-step denoise
+pass, enter `4 / 4` instead.
+
+**To refine a loaded image without upscaling**, turn off **Latent upscale**,
+set Stage 1 to `0 / 0` and Stage 2 to `5 / 5`, and leave Stage 2 **Add noise**
+on. With **Use pipe settings** enabled and no `second_denoise` override,
+setting Denoise to `0.35` in Smart Model Loader runs five steps at `0.35`.
+
+**Latent upscale** runs between stages when enabled, even if both stages are
+set to 0 / 0. Disable it as well to pass the input latent through unchanged.
+Upscale is on by default and supports 4D image latents and 5D single-frame
+image latents, including Krea2 and Qwen Image. Only width and height change.
+Multi-frame video and nested latents remain unsupported by this option.
 
 The defaults match the configured Eclipse KSampler Advanced in the Moody Moss
 workflow: Stage 1 uses 16 steps, CFG 3, er_sde/simple and range 0–12;
@@ -146,9 +171,9 @@ reduced-latent path. Latent2RGB preserves its available native detail.
 
 Each stage loads its preview decoder on its first sampling step. Preview resources
 are released before the between-stage upscale and before final VAE decoding,
-including on failure or interruption. Stage 2 receives the full Stage 1 sampling
-latent, optionally upscaled; preview images are never used as its input. A
-preview-only OOM disables live frames for the rest of the run, including Stage 2, while preserving
+including on failure or interruption. Stage 2 receives the Stage 1 latent, or
+the input latent if Stage 1 is skipped, after any enabled upscale. Preview
+images are never used as its input. A preview-only OOM disables live frames for the rest of the run, including Stage 2, while preserving
 progress and final image generation. This does not reduce actual sampling or
 output resolution.
 The advanced sampler processes the full batch together; its sampling memory still
@@ -165,8 +190,8 @@ button for its explanation. These three sections always use their local controls
 - **Qwen schedule:** internally constructs Qwen Image 2.1 sigmas, replacing both
   scheduler dropdowns while enabled. Uses each stage's steps and actual 64-channel
   image latent dimensions, recalculating after latent upscale. Standard mode uses
-  the resolved denoise fraction once. Two-stage mode uses the start/stop ranges
-  and also applies Stage 2 Denoise when that stage starts at 0.
+  the resolved denoise fraction once. Two-stage mode follows the selected
+  ranges and applies Stage 2 Denoise only for equal positive Start and Stop.
   Dynamic shifting interpolates between token-count anchors, with exponential or
   linear transformation. Fixed shift applies when dynamic shifting is disabled.
   Terminal sigma controls the final positive level before zero; 0 disables stretching.
@@ -216,8 +241,8 @@ Two-stage and Latent upscale, using bicubic at **1.5×** with these settings:
 
 | Setting | Stage 1 | Stage 2 |
 |---|---|---|
-| Steps | 8 | 4 |
-| Start / Stop | 0 / 8 | 0 / 4 |
+| Steps | 8 | Set by Start / Stop |
+| Start / Stop | 0 / 8 | 4 / 4 |
 | Sampler | er_sde | euler_ancestral |
 | Scheduler | beta | beta |
 | CFG | 1 | 1 |

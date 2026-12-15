@@ -29,10 +29,14 @@ The palettes are JSON files in `themes/`. They style panels, searchable menus an
 Selecting a theme resets Nova node colors throughout the current workflow.
 Nodes with native ComfyUI controls keep those controls.
 
-**Recolor manually colored nodes** temporarily overrides saved titles and backgrounds
-when loading a workflow. Turning it off restores colors that you have not reset.
-**Theme regular nodes** extends the same rule to nodes outside the four themed packs.
-**Theme groups** controls group colors separately. These options are off by default.
+**Recolor manually colored nodes** applies the selected theme immediately and
+whenever you open a workflow. Turn it off to keep the applied colors and edit
+individual titles and backgrounds again. Save the workflow to keep your changes.
+
+**Theme regular nodes** extends the theme to nodes outside the four packs.
+**Theme groups** controls group colors separately. Turning off either of these
+two options restores the previous colors for that scope. All three options are
+off by default.
 
 **Link Nova themes → Link themes** applies Eclipse Nova’s theme and manual recoloring
 preference to installed Eclipse Advanced, Smart Model Loader Nova and SmartLLM Nova.

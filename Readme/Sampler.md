@@ -17,6 +17,17 @@ Disabled settings keep their values in the workflow editor, so enabling them aga
 
 Connect the output to **IO Sampler Settings** to extract individual values, or combine it with a model/context pipe using a pipe merge node.
 
+## Eclipse KSampler Advanced
+
+[Eclipse KSampler Advanced](Advanced_Sampler.md) takes a single `PIPE` and returns
+the result through a `PIPE`. Use **IO KSampler** to connect individual inputs
+and outputs. Turn **Two-stage** off for a standard sampling pass.
+
+In two-stage mode, set **Start step** and **Stop step** to `0 / 0` to skip
+either stage. **Latent upscale** can still run when both stages are skipped.
+In Stage 2, `5 / 5` runs five steps at the selected Denoise, while `5 / 10`
+runs steps 5 through 9 of the schedule. See [Stage 2 controls and pipe priority](Advanced_Sampler.md#modes).
+
 ## Eclipse KSampler (Kargim)
 
 The sampler provides seven outputs: pipe, model, VAE, positive, negative, latent and image. Model, VAE, conditioning, latent and image can be supplied directly or through a pipe.
@@ -91,4 +102,6 @@ The seed field preserves exact unsigned 64-bit values. Small **− / +** buttons
 
 The shortcuts `-1`, `-2` and `-3` select random, increment and decrement modes. Saving, cloning or inspecting a workflow does not advance the seed. Accepted queues advance local seed modes; rejected submissions leave them unchanged. When the sampler uses a seed supplied by the pipe, its last-seed action is updated after execution.
 
-These panels have no preset controls. Values, disabled drafts and bar disclosure state are stored in the workflow. They do not require Smart Model Loader or its frontend helpers to be installed.
+The panels save their values, disabled drafts and open sections with the workflow.
+Eclipse KSampler Advanced also supports [named presets](Advanced_Sampler.md#sampling-presets).
+All these panels work without Smart Model Loader.

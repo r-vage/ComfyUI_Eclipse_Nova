@@ -6,13 +6,14 @@ from functools import partial
 from comfy_api.latest import io
 
 from ..core import CATEGORY
-from ..core.advanced_sampler import sample_stages, second_stage_denoise
+from ..core.advanced_sampler import sample_stages, second_stage_schedule
 from ..core.common import get_workflow_node
 from ..core.sampler_configuration import (
     WIDGET_TYPE,
     default_configuration,
     editor_spec,
     resolve_seed,
+    skip_first_stage,
     validate_configuration,
 )
 from ..core.sampler_execution import sample_kargim
@@ -27,7 +28,7 @@ class RvSampler_KSamplerAdvanced(io.ComfyNode):
             node_id="Eclipse KSampler Advanced [Eclipse Nova]",
             display_name="Eclipse KSampler Advanced",
             category=CATEGORY.MAIN.value + CATEGORY.SAMPLER.value,
-            description="Standard or two-stage sampling with independent step ranges and noise controls. Stage 2 Denoise applies when its Start step is 0. Stage 2 uses model_2 from the PIPE when supplied, otherwise reuses model_1, independently of Use pipe settings. Optional latent upscale runs between stages. Decode uses the VAE on the final latent. Turn it off to send the complete latent to external decoders. Use pipe settings applies supplied settings for both stages, upscale, decode and preview. Stage 2 uses its explicit seed when supplied, otherwise base plus offset. Optional Qwen schedule, DiT skip guidance and Detail Daemon sections always use local controls and apply to both stages. Detail Daemon is built in.",
+            description="Standard or two-stage sampling with independent step ranges and noise controls. Set Start and Stop to 0 to skip either stage. Optional latent upscale runs even when both stages are skipped. Equal positive Stage 2 values run that many steps with Denoise. A lower Start than Stop runs the selected range. Stage 2 uses model_2 from the PIPE when supplied, otherwise reuses model_1, independently of Use pipe settings. Decode uses the VAE on the final latent. Turn it off to send the complete latent to external decoders. Use pipe settings applies supplied settings for both stages, upscale, decode and preview. Stage 2 uses its explicit seed when supplied, otherwise base plus offset. Optional Qwen schedule, DiT skip guidance and Detail Daemon sections always use local controls and apply to both stages. Detail Daemon is built in.",
             inputs=[
                 io.Custom("PIPE").Input("pipe"),
                 io.String.Input("configuration", socketless=True,
@@ -74,7 +75,12 @@ class RvSampler_KSamplerAdvanced(io.ComfyNode):
                 if type(pipe["preview"]) is not bool:
                     raise ValueError("Preview must be a boolean.")
                 values["preview_mode"] = "Preview" if pipe["preview"] else "None"
+            # A dedicated Stage 2 override wins over the loader's general denoise.
+            if (values["two_stage"] and values["second_start"] == values["second_end"] != 0
+                    and pipe.get("second_denoise") is None and pipe.get("denoise") is not None):
+                values["second_denoise"] = pipe["denoise"]
             config = validate_configuration(json.dumps(config), "advanced")
+            values = config["parameters"]
         seed = pipe.get("seed") if values["allow_overwrite"] and isinstance(pipe, dict) else None
         local_seed = seed is None
         if seed is None:
@@ -94,9 +100,14 @@ class RvSampler_KSamplerAdvanced(io.ComfyNode):
         engine_values = {key: values[key] for key in editor_spec("sampler")["fields"]}
         # All settings have already been resolved, using the basic fields for Stage 1.
         engine_values["allow_overwrite"] = False
+        first_active = not skip_first_stage(values)
+        second_steps, second_denoise = second_stage_schedule(values) if values["two_stage"] else (0, 0.0)
+        second_active = second_denoise > 0
+        positive_only = (not first_active or values["cfg"] == 1) and (not second_active or values["second_cfg"] == 1)
         result = sample_kargim(
             **engine_values, sampling_function=partial(sample_stages, parameters=values, model_2=pipe.get("model_2")), seed=seed, pipe=pipe,
-            decode=values["decode"], positive_only=values["cfg"] == 1 and (not values["two_stage"] or values["second_cfg"] == 1),
+            decode=values["decode"], positive_only=positive_only,
+            latent_transform_only=not first_active and not second_active,
             prompt=cls.hidden.prompt, extra_pnginfo=cls.hidden.extra_pnginfo, unique_id=cls.hidden.unique_id,
         )
         # Include the resolved pipe seed so the local last-seed action also works
@@ -109,9 +120,10 @@ class RvSampler_KSamplerAdvanced(io.ComfyNode):
         out_pipe["preview"] = values["preview_mode"] == "Preview"
         out_pipe["second_seed"] = int(values["second_seed"]) if values["second_seed"] != "" else (seed + values["seed_offset"]) % (2**64)
         out_pipe["sampling_stages"] = {"base_seed": seed, "configuration": concrete}
-        if values["two_stage"]:
-            out_pipe.update({key: values["second_" + key] for key in ("steps", "cfg", "sampler_name", "scheduler")})
-            out_pipe["seed"] = out_pipe["second_seed"]
-            out_pipe["denoise"] = second_stage_denoise(values)
+        if second_steps:
+            out_pipe.update({key: values["second_" + key] for key in ("cfg", "sampler_name", "scheduler")})
+            out_pipe.update(steps=second_steps, seed=out_pipe["second_seed"], denoise=second_denoise)
+        elif values["two_stage"]:
+            out_pipe["denoise"] = 1.0 if first_active else 0.0
         record_automatic_execution(local_seed and config["seed"]["policy"] == "random")
         return io.NodeOutput(result.result[0], ui=result.ui)

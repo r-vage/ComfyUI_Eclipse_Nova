@@ -191,7 +191,7 @@ See the "Connecting the Pipe" sections in [Smart Model Loader Nova](https://gith
 
 ### String DeDuplicate
 
-Combines multiple string inputs and removes duplicate entries. Handles both tag format (comma-separated) and prose (line-based). Input slots **auto-grow** (up to 20) — the `inputcount` widget is hidden.
+Combines matching entries from each input and removes repeated tags or lines within each prompt. Two images can have identical prompts and still keep separate entries. Input slots **auto-grow** (up to 20) — the `inputcount` widget is hidden.
 
 | Input | Type | Description |
 |-------|------|-------------|
@@ -205,7 +205,8 @@ Combines multiple string inputs and removes duplicate entries. Handles both tag 
 - Expands weighted groups like `((a:2, b))` before dedup
 - `Remove Weights` strips all emphasis markers (`(( ))`, `:1.5`, etc.)
 - `Normalize` caps weight values at 1.4 to prevent overemphasis
-- Empty inputs are silently ignored
+- A single string applies to every prompt. ComfyUI repeats the last entry of a shorter list.
+- Empty values are skipped within each prompt. A completely blank prompt keeps its place in the list.
 
 **Category:** `Eclipse Nova > Text`
 

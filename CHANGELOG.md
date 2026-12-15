@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-14
+
+### Version: 1.2.1
+
+- **Feat**
+  - Eclipse KSampler Advanced skips either stage at 0 / 0 and can upscale the latent with both stages skipped. Stage 2 uses equal positive Start and Stop values as the step count with Denoise from the loader or panel. Set Start below Stop to run a step range.
+- **Fix**
+  - String DeDuplicate removes repeated tags and lines within each prompt. It preserves list order, blank positions and identical prompts for different images. A shared input applies to each prompt.
+  - IO Slice & Dice counts individual images in batches and keeps selected variations paired with their source prompts, conditioning, latents and filenames.
+  - Turning off Recolor manually colored nodes keeps the applied theme colors. You can edit individual titles and backgrounds again, including inside subgraphs.
+- **Changed files**
+  - core/advanced_sampler.py
+  - core/sampler_configuration.py
+  - core/sampler_execution.py
+  - js/eclipse-sampler-form.js
+  - js/node-design-theme.js
+  - py/RvPipe_IO_SliceDice.py
+  - py/RvSampler_KSamplerAdvanced.py
+  - py/RvText_DeDuplicate.py
+  - pyproject.toml
+
 ## 2026-12-13
 
 ### Version: 1.2.0

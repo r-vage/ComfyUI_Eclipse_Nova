@@ -1,9 +1,9 @@
 import re
 
 from comfy_api.latest import io  # type: ignore
+
 from ..core import CATEGORY
 from ..core.regex_helper import is_tags_format
-from ..core.image_helpers import unwrap_value
 
 # Match balanced outer parens: ((text)) or (text:1.5)
 RE_EXPLICIT_WEIGHT = re.compile(r"^(.*?):(\d+\.?\d*)\s*$")
@@ -15,12 +15,9 @@ def _strip_weight_markers(tag):
     # Strip matched outer ( ) and [ ] layers, explicit :weight, quotes, unmatched edge parens
     s = tag.strip()
     while len(s) >= 2:
-        if s[0] == "(" and s[-1] == ")":
-            s = s[1:-1].strip()
-        elif s[0] == "[" and s[-1] == "]":
-            s = s[1:-1].strip()
-        else:
+        if (s[0], s[-1]) not in (("(", ")"), ("[", "]")):
             break
+        s = s[1:-1].strip()
     s = RE_EXPLICIT_WEIGHT.sub(r"\1", s)
     s = s.strip("'\"")
     # Strip remaining unmatched parens/brackets at edges (from comma-split within weighted groups)
@@ -105,6 +102,16 @@ def _dedup_tags(tags, weight_aware):
     return unique
 
 
+def _is_tag_prompt(text, weight_aware):
+    if is_tags_format(text):
+        return True
+    # Short, repeated tag lists like "red, red" can fall below the prose detector's threshold.
+    if "," not in text or "\n" in text or re.search(r"[.!?](?:\s|$)", text):
+        return False
+    tags = [part.strip() for part in text.split(",") if part.strip()]
+    return len(_dedup_tags(tags, weight_aware)) < len(tags)
+
+
 class RvText_DeDuplicate(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -112,7 +119,10 @@ class RvText_DeDuplicate(io.ComfyNode):
             node_id="String DeDuplicate [Eclipse Nova]",
             display_name="String DeDuplicate",
             category=CATEGORY.MAIN.value + CATEGORY.TEXT.value,
-            description="Combine multiple strings and remove duplicate entries (case-insensitive, underscore-normalized). Handles both tag format (comma-separated) and prose (line-based). Empty inputs are ignored.",
+            description=(
+                "Merge matching entries from each input and remove repeated tags or lines within each prompt. "
+                "A single input string applies to every prompt. List order and blank positions are preserved."
+            ),
             inputs=[
                 io.Int.Input(
                     "inputcount",
@@ -152,39 +162,24 @@ class RvText_DeDuplicate(io.ComfyNode):
             outputs=[
                 io.String.Output("text"),
             ],
-            is_input_list=True,
         )
 
     @classmethod
     def execute(
         cls, inputcount=2, dedup_inputs=False, weight_handling="None", **kwargs
     ):
-        inputcount = unwrap_value(inputcount, 2)
-        dedup_inputs = unwrap_value(dedup_inputs, False)
-        weight_handling = unwrap_value(weight_handling, "None")
+        # ComfyUI maps the sockets together once per prompt, repeating shared inputs.
         weight_aware = weight_handling != "None"
-
-        # Collect all non-empty string inputs
         parts_list = []
         for i in range(1, max(2, inputcount) + 1):
-            val = kwargs.get(f"string_{i}")
-            if val is None:
-                continue
-            if isinstance(val, list):
-                for item in val:
-                    if isinstance(item, str):
-                        item_stripped = item.strip()
-                        if item_stripped:
-                            parts_list.append(item_stripped)
-            elif isinstance(val, str):
-                val_stripped = val.strip()
-                if val_stripped:
-                    parts_list.append(val_stripped)
+            value = kwargs.get(f"string_{i}")
+            if isinstance(value, str) and (text := value.strip()):
+                parts_list.append(text)
 
         if not parts_list:
             return io.NodeOutput("")
 
-        is_tags = is_tags_format(parts_list[0])
+        is_tags = _is_tag_prompt(parts_list[0], weight_aware)
         sep = "," if is_tags else "\n"
         out_joiner = ", " if is_tags else "\n"
 
@@ -199,8 +194,8 @@ class RvText_DeDuplicate(io.ComfyNode):
                 deduped.append(out_joiner.join(tags))
             parts_list = deduped
 
-        # Combine all inputs and dedup globally
-        combined = (", " if is_tags else "\n").join(parts_list)
+        # Only the inputs for this prompt share a deduplication pass.
+        combined = out_joiner.join(parts_list)
         if is_tags:
             combined = _expand_weight_groups(combined)
         all_tags = [t.strip() for t in combined.split(sep)]
