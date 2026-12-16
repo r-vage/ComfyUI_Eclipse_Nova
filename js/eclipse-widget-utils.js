@@ -158,7 +158,13 @@ export function forwardCanvasNavigation(root) {
         const canvas = window.app?.canvas?.canvas;
         if (!canvas || event.defaultPrevented) return;
         event.preventDefault(); event.stopPropagation();
-        canvas.dispatchEvent(new WheelEvent('wheel', event));
+        // Passing the event itself lets Chromium replace a zero delta with
+        // a stale wheelDeltaX/Y tick, including at the end of a pinch.
+        const { deltaMode, deltaX, deltaY, deltaZ, clientX, clientY, ctrlKey, metaKey, shiftKey, altKey } = event;
+        canvas.dispatchEvent(new WheelEvent('wheel', {
+            deltaMode, deltaX, deltaY, deltaZ, clientX, clientY,
+            ctrlKey, metaKey, shiftKey, altKey, bubbles: true, cancelable: true,
+        }));
     };
     const events = ['pointerdown', 'pointermove', 'pointerup'];
     for (const name of events) root.addEventListener(name, pointer, true);

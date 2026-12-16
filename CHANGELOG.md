@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-16
+
+### Version: 1.2.3
+
+- **Fix**
+  - Ending a touchpad pinch over a node panel no longer snaps the canvas to 1% zoom.
+- **Changed files**
+  - js/eclipse-widget-utils.js
+  - pyproject.toml
+
 ## 2026-12-15
 
 ### Version: 1.2.2
