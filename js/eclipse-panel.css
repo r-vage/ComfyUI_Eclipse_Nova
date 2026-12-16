@@ -33,7 +33,7 @@
 .en-comparer-preview > img { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; object-fit: contain; pointer-events: none; }
 .en-comparer-preview [hidden], .en-comparer-navigation[hidden] { display: none; }
 .en-comparer-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; color: var(--en-muted); text-align: center; }
-.en-comparer-slider { position: absolute; top: 0; bottom: 0; width: 2px; background: white; mix-blend-mode: difference; pointer-events: none; }
+.en-comparer-slider { position: absolute; inset: 0; border-left: 2px solid white; mix-blend-mode: difference; pointer-events: none; }
 .en-comparer-dimension { position: absolute; bottom: 4px; font-size: 10px; padding: 1px 4px; color: var(--en-text); background: var(--en-input-bg); border-radius: 3px; pointer-events: none; }
 .en-comparer-dimension:empty { display: none; }
 .en-comparer-dimension-a { left: 4px; }

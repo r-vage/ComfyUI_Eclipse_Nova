@@ -45,11 +45,12 @@ function injectNodeStateBadgeStyles() {
     if (document.getElementById('eclipse-node-state-badge-styles')) return;
     const style = document.createElement('style');
     style.id = 'eclipse-node-state-badge-styles';
+    // Class attribute selectors make changes to the Vue transform pane's
+    // classes invalidate styles across the entire graph during pan and zoom.
     const nodeBadge = [
         '.lg-node-header[data-testid^="node-header-"]',
-        '> div[class~="flex"][class~="min-w-0"][class~="items-center"][class~="justify-between"]',
-        '> div[class~="flex"][class~="min-w-max"][class~="items-center"][class~="rounded-sm"]' +
-        '[class~="bg-node-component-surface"][class~="text-xs"]',
+        '> div.flex.min-w-0.items-center.justify-between',
+        '> div.flex.min-w-max.items-center.rounded-sm.text-xs:is(.bg-node-component-surface, .bg-node)',
     ].join(' ');
     style.textContent = [
         `html.${HIDE_NODE_STATE_BADGES_CLASS} ${nodeBadge} {`,

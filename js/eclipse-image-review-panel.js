@@ -82,6 +82,10 @@ class SelectorForm {
     destroy() { this.preview.replaceChildren(); }
 }
 
+function setHidden(element, hidden) {
+    if (element.hidden !== hidden) element.hidden = hidden;
+}
+
 class ComparerForm {
     constructor(controller) {
         this.controller = controller;
@@ -101,9 +105,13 @@ class ComparerForm {
         this.position = 50; this.over = false; this.down = false;
         this.preview.onpointerenter = () => { this.over = true; this.applyMode(); };
         this.preview.onpointermove = event => {
+            if (!this.sliding || (event.buttons & 4)) return;
             const rect = this.preview.getBoundingClientRect();
-            if (rect.width) this.position = Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100));
-            this.applyMode();
+            if (!rect.width) return;
+            const position = Math.max(0, Math.min(100, (event.clientX - rect.left) / rect.width * 100));
+            if (position === this.position) return;
+            this.position = position;
+            this.moveSlider();
         };
         this.preview.onpointerdown = event => {
             if (event.button !== 0) return;
@@ -192,13 +200,21 @@ class ComparerForm {
         this.placeholder.hidden = this.count > 0;
         this.applyMode(); this.renderNavigator();
     }
+    get sliding() {
+        return this.over && this.loaded.a && this.loaded.b && this.controller.state.editor.mode === 'Slide';
+    }
+    moveSlider() {
+        this.imgA.style.clipPath = `inset(0 ${100 - this.position}% 0 0)`;
+        this.slider.style.transform = `translateX(${this.position}%)`;
+    }
     applyMode() {
-        const both = this.loaded.a && this.loaded.b, slide = this.controller.state.editor.mode === 'Slide';
-        this.imgA.hidden = !this.loaded.a || (!slide && both && this.down);
-        this.imgB.hidden = !this.loaded.b;
-        this.imgA.style.clipPath = slide && both && this.over ? `inset(0 ${100 - this.position}% 0 0)` : '';
-        this.slider.hidden = !(slide && both && this.over);
-        this.slider.style.left = `${this.position}%`;
+        const showB = this.controller.state.editor.mode === 'Click' && this.loaded.b && this.down;
+        setHidden(this.imgA, !this.loaded.a || showB);
+        setHidden(this.imgB, !this.loaded.b);
+        const sliding = this.sliding;
+        setHidden(this.slider, !sliding);
+        if (sliding) this.moveSlider();
+        else if (this.imgA.style.clipPath) this.imgA.style.clipPath = '';
     }
     renderNavigator() {
         const nav = this.navigator; nav.replaceChildren(); nav.hidden = this.count <= 1;

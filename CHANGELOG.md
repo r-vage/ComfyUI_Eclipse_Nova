@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-15
+
+### Version: 1.2.2
+
+- **Fix**
+  - The Hide node status badges setting works again for Muted and Bypassed nodes on ComfyUI frontend 1.59.15.
+- **Perf**
+  - The status badge rule now avoids graph-wide style recalculation when panning and zooming in Nodes 2.0.
+  - Image Comparer tracks pointer movement only when both images are ready in Slide mode. Moving the divider no longer triggers layout.
+- **Changed files**
+  - js/eclipse-image-review-panel.js
+  - js/eclipse-panel.css
+  - js/eclipse-ui-enhancements.js
+  - pyproject.toml
+
 ## 2026-12-14
 
 ### Version: 1.2.1
