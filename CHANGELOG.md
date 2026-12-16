@@ -2,6 +2,14 @@
 
 ## 2026-12-16
 
+### Version: 1.2.5
+
+- **Fix**
+  - IO Slice & Dice now keeps MiniMax H3 token tags with each selected prompt. Convert to List and Convert to Batch also preserve the tags.
+- **Changed files**
+  - core/batch_helpers.py
+  - pyproject.toml
+
 ### Version: 1.2.4
 
 - **Feat**

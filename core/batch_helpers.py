@@ -11,10 +11,10 @@ from .image_helpers import is_conditioning
 # Attention masks retain their token/head dimensions when split or combined.
 _CONDITIONING_BATCH_FIELDS = ("pooled_output", "mask", "attention_mask")
 
-# Anima's T5 token IDs and weights are [tokens], shared by the entry's samples.
-# ComfyUI adds their batch axis when preparing model conditions. Keep the vectors
-# intact when splitting; batch_conditionings requires equal shared metadata.
-_CONDITIONING_TOKEN_FIELDS = ("t5xxl_ids", "t5xxl_weights")
+# Anima's T5 IDs and weights and MiniMax H3's text/vision tags are [tokens].
+# Each vector is shared across the entry's samples. Splitting keeps it intact
+# and batching requires matching vectors.
+_CONDITIONING_TOKEN_FIELDS = ("t5xxl_ids", "t5xxl_weights", "minimax_token_tags")
 
 
 def metadata_equal(left: Any, right: Any) -> bool:
