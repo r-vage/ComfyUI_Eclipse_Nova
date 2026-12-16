@@ -53,7 +53,7 @@ export class SamplerForm {
             if (key === 'allow_overwrite') control.title = settings
                 ? 'Allow direct inputs in IO Sampler Settings to override values from this pipe.'
                 : 'Use values supplied by the pipe. Missing pipe values use the local settings below.';
-            if (spec.profile === 'advanced' && key === 'allow_overwrite') control.title = 'Use supplied pipe values for both stages, seeds, upscale, preview and decode. Missing values keep the local settings.';
+            if (spec.profile === 'advanced' && key === 'allow_overwrite') control.title = 'Use the pipe seed, explicit IO inputs, upscale, preview and decode settings. Standard mode also uses Smart Model Loader sampler defaults. Two-stage ignores those defaults.';
             if (spec.profile === 'detailer_auto' && key === 'allow_overwrite') control.title = 'Use supplied sampler, scheduler, steps, CFG, denoise and seed values. Hides the Sampler section; missing pipe values keep its saved local settings. Cycles stays local under Sizing.';
             if (key === 'latent_upscale') { control.disabled = !p.two_stage; control.title = 'Resize the latent between stages. Only available in two-stage mode.'; }
             if (key === 'alpha') control.title = 'Keep decoded transparency. Off by default to return RGB instead of RGBA.';

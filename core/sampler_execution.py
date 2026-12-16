@@ -330,6 +330,8 @@ def sample_kargim(steps, cfg, sampler_name, scheduler, denoise, seed,
 
     # Construct updated output pipe
     pipe_out = pipe.copy() if (pipe is not None and isinstance(pipe, dict)) else {}
+    # The output describes the sampler's actual pass, including the resolved seed.
+    pipe_out.pop("_loader_sampler_defaults", None)
     pipe_out.update(
         {
             "model": model,

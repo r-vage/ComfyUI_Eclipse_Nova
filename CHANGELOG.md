@@ -2,6 +2,23 @@
 
 ## 2026-12-16
 
+### Version: 1.2.4
+
+- **Feat**
+  - Add the RedMOSS v3 preset to Eclipse KSampler Advanced with two ER-SDE passes and 1.27× bicubic latent upscaling.
+  - Allow scale factors in increments of 0.01 for between-stage latent upscaling.
+- **Fix**
+  - Two-stage sampling keeps its preset when Use pipe settings is enabled with Smart Model Loader Nova 1.0.23 or later. The pipe seed and explicit IO inputs still apply. Standard mode keeps the loader settings.
+- **Changed files**
+  - .defaults/presets/samplers/RedMOSS v3.json.example
+  - core/sampler_configuration.py
+  - core/sampler_execution.py
+  - js/eclipse-sampler-form.js
+  - js/eclipse-sampler-presets.js
+  - py/RvPipe_IO_KSampler.py
+  - py/RvSampler_KSamplerAdvanced.py
+  - pyproject.toml
+
 ### Version: 1.2.3
 
 - **Fix**

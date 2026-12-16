@@ -56,6 +56,12 @@ class RvPipe_IO_KSampler(io.ComfyNode):
         for name, _kind, _force in fields():
             if kwargs.get(name) is not None:
                 context['model' if name == 'model_1' else name] = kwargs[name]
+        defaults = context.get('_loader_sampler_defaults')
+        if isinstance(defaults, dict):
+            # A connected input is explicit even when it matches the loader.
+            context['_loader_sampler_defaults'] = {
+                key: value for key, value in defaults.items() if kwargs.get(key) is None
+            }
         if kwargs.get('second_seed') is None and any(kwargs.get(key) is not None for key in ('seed', 'seed_offset')):
             context.pop('second_seed', None)
         if kwargs.get('image') is not None and kwargs.get('latent') is None:

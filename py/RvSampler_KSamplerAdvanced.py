@@ -10,6 +10,7 @@ from ..core.advanced_sampler import sample_stages, second_stage_schedule
 from ..core.common import get_workflow_node
 from ..core.sampler_configuration import (
     WIDGET_TYPE,
+    advanced_pipe_settings,
     default_configuration,
     editor_spec,
     resolve_seed,
@@ -28,7 +29,7 @@ class RvSampler_KSamplerAdvanced(io.ComfyNode):
             node_id="Eclipse KSampler Advanced [Eclipse Nova]",
             display_name="Eclipse KSampler Advanced",
             category=CATEGORY.MAIN.value + CATEGORY.SAMPLER.value,
-            description="Standard or two-stage sampling with independent step ranges and noise controls. Set Start and Stop to 0 to skip either stage. Optional latent upscale runs even when both stages are skipped. Equal positive Stage 2 values run that many steps with Denoise. A lower Start than Stop runs the selected range. Stage 2 uses model_2 from the PIPE when supplied, otherwise reuses model_1, independently of Use pipe settings. Decode uses the VAE on the final latent. Turn it off to send the complete latent to external decoders. Use pipe settings applies supplied settings for both stages, upscale, decode and preview. Stage 2 uses its explicit seed when supplied, otherwise base plus offset. Optional Qwen schedule, DiT skip guidance and Detail Daemon sections always use local controls and apply to both stages. Detail Daemon is built in.",
+            description="Standard or two-stage sampling with independent step ranges and noise controls. Set Start and Stop to 0 to skip either stage. Optional latent upscale runs even when both stages are skipped. Equal positive Stage 2 values run that many steps with Denoise. A lower Start than Stop runs the selected range. Stage 2 uses model_2 from the PIPE when supplied, otherwise reuses model_1, independently of Use pipe settings. Decode uses the VAE on the final latent. Turn it off to send the complete latent to external decoders. Use pipe settings applies supplied values for both stages, upscale, decode and preview. Two-stage ignores Smart Model Loader sampler defaults and keeps the pipe seed and explicit IO inputs. Stage 2 uses its explicit seed when supplied, otherwise base plus offset. Optional Qwen schedule, DiT skip guidance and Detail Daemon sections always use local controls and apply to both stages. Detail Daemon is built in.",
             inputs=[
                 io.Custom("PIPE").Input("pipe"),
                 io.String.Input("configuration", socketless=True,
@@ -59,7 +60,8 @@ class RvSampler_KSamplerAdvanced(io.ComfyNode):
             raise TypeError("Connect a PIPE containing model, VAE, conditioning and a latent or image.")
         config = validate_configuration(configuration, "advanced")
         values = config["parameters"]
-        if values["allow_overwrite"] and isinstance(pipe, dict):
+        if values["allow_overwrite"]:
+            pipe = advanced_pipe_settings(pipe, values["two_stage"])
             local_fields = extra_fields().keys()
             for key in values:
                 if key == "allow_overwrite" or key in local_fields:
@@ -75,7 +77,7 @@ class RvSampler_KSamplerAdvanced(io.ComfyNode):
                 if type(pipe["preview"]) is not bool:
                     raise ValueError("Preview must be a boolean.")
                 values["preview_mode"] = "Preview" if pipe["preview"] else "None"
-            # A dedicated Stage 2 override wins over the loader's general denoise.
+            # A dedicated Stage 2 input wins over an explicit general denoise.
             if (values["two_stage"] and values["second_start"] == values["second_end"] != 0
                     and pipe.get("second_denoise") is None and pipe.get("denoise") is not None):
                 values["second_denoise"] = pipe["denoise"]

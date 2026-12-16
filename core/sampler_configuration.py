@@ -81,12 +81,12 @@ def advanced_editor_spec():
     fields["second_scheduler"]["default"] = "beta"
     fields["second_seed"] = {"label": "Stage 2 seed (optional)", "default": "", "seed": True}
     fields["seed_offset"] = {"label": "Stage 2 seed offset", "default": 88, "min": -2147483648, "max": 2147483647, "step": 1, "integer": True}
-    fields["upscale_factor"] = {"label": "Scale factor", "default": 2.0, "min": 1, "max": 8, "step": 0.1}
+    fields["upscale_factor"] = {"label": "Scale factor", "default": 2.0, "min": 1, "max": 8, "step": 0.01}
     fields["upscale_method"] = {"label": "Method", "default": "bicubic", "options": ["nearest-exact", "bilinear", "area", "bicubic", "bislerp"]}
     fields.update(extra_fields())
     # Append to keep every existing IO KSampler socket index stable.
     fields["second_denoise"] = {"label": "Denoise", "default": 1.0, "min": 0, "max": 1, "step": 0.01,
-                                "tooltip": "Used when Stage 2 Start and Stop are equal and positive. With Use pipe settings on, a Stage 2 denoise input takes priority over loader denoise, then this value. Denoise 0 skips sampling and keeps optional latent upscale."}
+                                "tooltip": "Equal positive Stage 2 Start and Stop use Denoise. With Use pipe settings on, explicit second_denoise takes priority over a supplied denoise value. Two-stage ignores Smart Model Loader sampler defaults. Zero skips sampling and keeps optional latent upscale."}
     fields["decode"] = {"label": "Decode", "default": True,
                         "tooltip": "Decode the final image. Switch off to send the complete latent to a video or audio decoder."}
     return {"profile": "advanced", "fields": fields, "seedDefault": "42",
@@ -127,6 +127,24 @@ def default_configuration(profile):
     if profile != "settings":
         config["seed"] = {"value": editor_spec(profile)["seedDefault"], "policy": "fixed"}
     return config
+
+
+def advanced_pipe_settings(pipe, local_two_stage):
+    """Omit inherited single-pass defaults when the resolved mode is two-stage."""
+    two_stage = pipe.get("two_stage")
+    if two_stage is None:
+        two_stage = local_two_stage
+    defaults = pipe.get("_loader_sampler_defaults")
+    if two_stage is not True or not isinstance(defaults, dict):
+        return pipe
+    # IO nodes unmark explicit inputs. Also respect values changed by other
+    # PIPE producers that forward metadata without knowing about the loader.
+    resolved = pipe.copy()
+    for key in ("steps", "cfg", "sampler_name", "scheduler", "denoise"):
+        value = pipe.get(key)
+        if type(value) in (str, int, float) and value == defaults.get(key):
+            resolved.pop(key)
+    return resolved
 
 
 def skip_first_stage(values):

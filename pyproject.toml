@@ -1,7 +1,7 @@
 [project]
 name = "ComfyUI_Eclipse_Nova"
 description = "Baseline ComfyUI nodes for prompts, images, sampling, routing and workflow utilities."
-version = "1.2.3"
+version = "1.2.4"
 license = {file = "LICENSE"}
 dependencies = [
     "torch",
