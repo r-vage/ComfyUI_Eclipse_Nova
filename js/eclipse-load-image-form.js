@@ -17,7 +17,7 @@ export class LoadImageForm {
             fetchThumbnail: url => api.fetchApi(url, { cache: 'no-store' }),
             onSourceChange: async source => { this.controller.edit(state => { state.config.source = source; }); await this.loadList(source); },
             onSelect: (file, source) => this.controller.edit(state => { state.config.files[source] = file; }),
-            onUpload: files => this.upload(files), onRefresh: source => this.refresh(source), onDelete: (file, source) => this.remove(file, source),
+            onUpload: files => this.upload(files), onRefresh: source => this.refresh(source), onDelete: (files, source) => this.remove(files, source),
         });
         this.image = element('img'); this.image.alt = 'Selected image'; this.image.draggable = false;
         this.image.onload = () => { this.status = `${this.image.naturalWidth} × ${this.image.naturalHeight}`; this.syncSummaries(); this.controller.measure(); };
@@ -81,17 +81,44 @@ export class LoadImageForm {
         if (!this.dead) { this.previewKey = ''; this.metadataKey = null; this.render(); }
         return { message: this.status || `Refreshed ${this.lists[source]?.length ?? 0} images` };
     }
-    async remove(file, source) {
-        if (!confirm(`Delete "${file}"?`)) return { success: false, cancelled: true };
-        try {
-            const old = this.lists[source] ?? [], index = old.indexOf(file);
-            await postJSON('/eclipse-nova/load_image/delete', { filename: file, folder: source });
-            invalidateImageBrowserThumbnail(file, source);
-            const files = await imageFiles(source, true); if (this.dead) return { success: true };
+    async remove(targets, source) {
+        const folder = source === 'output' ? 'Output' : 'Input';
+        const names = targets.map(file => JSON.stringify(file)).join('\n');
+        const count = targets.length === 1 ? '1 image' : `${targets.length} images`;
+        if (!targets.length || !confirm(`Permanently delete ${count} from ${folder}?\n\n${names}`)) {
+            return { success: false, cancelled: true };
+        }
+        const old = this.lists[source] ?? [], removed = new Set(), errors = [];
+        for (const filename of targets) {
+            try {
+                await postJSON('/eclipse-nova/load_image/delete', { filename, folder: source });
+                removed.add(filename);
+                invalidateImageBrowserThumbnail(filename, source);
+            } catch (error) { errors.push(`${filename} (${error.message})`); }
+        }
+        let files;
+        try { files = await imageFiles(source, true); }
+        catch (error) {
+            files = old.filter(file => !removed.has(file));
+            errors.push(`Refresh failed (${error.message})`);
+        }
+        if (!this.dead) {
             this.lists[source] = files;
-            this.controller.edit(state => { if (state.config.files[source] === file) state.config.files[source] = chooseAdjacentImage(files, index); });
-            return { success: true, message: `Deleted ${file}` };
-        } catch (error) { return { success: false, message: error.message }; }
+            const active = this.config.files[source];
+            if (removed.has(active)) {
+                // Account for other checked files before the loaded image.
+                const index = old.filter(file => file === active || !removed.has(file)).indexOf(active);
+                this.status = '';
+                this.controller.edit(state => { state.config.files[source] = chooseAdjacentImage(files, index); });
+            } else if (this.config.source === source) {
+                this.browser.setFiles(files, active);
+                this.syncSummaries();
+            }
+        }
+        const message = errors.length
+            ? `Deleted ${removed.size} of ${targets.length} · ${errors.join(' · ')}`
+            : `Deleted ${count}`;
+        return { success: !errors.length, message };
     }
     async upload(files) {
         const accepted = [...files].filter(file => file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif|tiff?)$/i.test(file.name));
@@ -100,11 +127,19 @@ export class LoadImageForm {
             const body = new FormData(); for (const file of accepted) body.append('images', file, file.name);
             const response = await api.fetchApi('/eclipse-nova/load_image/upload', { method: 'POST', body });
             const result = await response.json(); if (!response.ok) throw Error(result.error ?? 'Upload failed.');
+            const reused = result.reused ?? 0, uploaded = (result.files?.length ?? 0) - reused;
             if (result.files?.length && !this.dead) {
-                this.lists.input = await imageFiles('input', true); if (this.dead) return result;
-                this.controller.edit(state => { state.config.source = 'input'; state.config.files.input = result.files.at(-1); });
+                const selected = result.files.at(-1);
+                if (uploaded || !result.files.every(file => this.lists.input?.includes(file))) {
+                    this.lists.input = await imageFiles('input', true); if (this.dead) return result;
+                }
+                // A selected file can have changed on disk before it was dropped again.
+                invalidateImageBrowserThumbnail(selected, 'input');
+                this.previewKey = ''; this.metadataKey = null;
+                this.controller.edit(state => { state.config.source = 'input'; state.config.files.input = selected; });
             }
-            return { ...result, message: result.errors?.join('; ') || `Uploaded ${result.files?.length ?? 0} images` };
+            const message = [uploaded && `Uploaded ${uploaded}`, reused && `Reused ${reused}`].filter(Boolean).join(' · ');
+            return { ...result, message: result.errors?.join('; ') || message };
         } catch (error) { this.status = error.message; this.syncSummaries(); return { success: false, errors: [error.message], message: error.message }; }
     }
     render() {

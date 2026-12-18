@@ -2,6 +2,19 @@
 
 ## 2026-12-18
 
+### Version: 1.2.7
+
+- **Feat**
+  - Load Image adds Select mode in the Input and Output picker. Check multiple images and delete them with one confirmation. The picker stays open and keeps the loaded image unless you delete it.
+- **Fix**
+  - Load Image reuses a matching input when you drop, paste or upload an image. It checks the full file, including metadata, and keeps different files with the same name as numbered copies.
+  - Load Image preserves leading spaces during deletion and skips filenames with literal backslashes that could point to a different file.
+- **Changed files**
+  - core/server_endpoints.py
+  - js/eclipse-image-browser.js
+  - js/eclipse-load-image-form.js
+  - pyproject.toml
+
 ### Version: 1.2.6
 
 - **Feat**

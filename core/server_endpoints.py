@@ -8,7 +8,9 @@
 import asyncio
 import os
 import re
+import stat
 import sys
+import threading
 import time
 from io import BytesIO
 from pathlib import Path
@@ -53,6 +55,7 @@ _RELOAD_ALL_DEBOUNCE_S = 2.0
 _last_reload_all_ts: float = 0.0
 _last_reload_all_result: dict[str, Any] | None = None
 _MAX_IMAGE_BYTES = 100 * 1024 * 1024
+_IMAGE_UPLOAD_LOCK = threading.Lock()
 _LOAD_IMAGE_EXTENSIONS = {
     ".png",
     ".jpg",
@@ -85,14 +88,65 @@ def _read_nonempty_text_lines(path: str) -> list[str]:
         return [line.strip() for line in file_handle if line.strip()]
 
 
-def _save_uploaded_image(input_dir: str, filename: str, data: bytes) -> str:
+def _matches_upload(path: Path, data: bytes) -> bool:
+    # Compare the complete file, including animation frames and generation metadata.
+    # The input root is already resolved. Never reuse a link or a special file.
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size != len(data) or path.resolve(strict=True) != path:
+            return False
+        flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        with open(path, "rb", opener=lambda name, mode: os.open(name, mode | flags)) as handle:
+            if not os.path.samestat(info, os.fstat(handle.fileno())):
+                return False
+            block = 256 * 1024
+            for offset in range(0, len(data), block):
+                if handle.read(block) != data[offset:offset + block]:
+                    return False
+            current = path.lstat()
+            return (os.path.samestat(info, current) and info.st_mtime_ns == current.st_mtime_ns
+                    and info.st_size == current.st_size and not handle.read(1))
+    except (OSError, RuntimeError):
+        return False
+
+
+def _upload_candidates(root: Path, filename: str):
+    # Browsers send only the basename, even for files dragged from a subfolder.
+    # Try the direct path before listing anything. Prefer exact names to copies.
+    yield root / filename
+    stem, suffix = os.path.splitext(filename)
+    numbered = re.compile(re.escape(stem) + r" \([1-9][0-9]*\)" + re.escape(suffix))
+    copies = []
+    for folder, subdirs, files in os.walk(root):
+        # A literal backslash would be interpreted as a path separator by the loader.
+        subdirs[:] = sorted(name for name in subdirs if "\\" not in name)
+        directory = Path(folder)
+        if directory == root:
+            copies = [name for name in files if numbered.fullmatch(name)]
+        elif filename in files:
+            yield directory / filename
+    for name in sorted(copies, key=lambda value: (len(value), value)):
+        yield root / name
+
+
+def _save_uploaded_image(input_dir: str, filename: str, data: bytes) -> tuple[str, bool]:
+    # Keep a concurrent drop from comparing against a partially written image.
+    root = Path(input_dir).resolve()
+    with _IMAGE_UPLOAD_LOCK:
+        for candidate in _upload_candidates(root, filename):
+            if _matches_upload(candidate, data):
+                return candidate.relative_to(root).as_posix(), True
+        return _write_new_image(root, filename, data), False
+
+
+def _write_new_image(root: Path, filename: str, data: bytes) -> str:
     # Reserve a name in the same operation that opens it. An existence check
     # followed by write_bytes can overwrite another upload (or follow a link).
     stem, suffix = os.path.splitext(filename)
     counter = 0
     while True:
         name = filename if counter == 0 else f"{stem} ({counter}){suffix}"
-        destination = Path(input_dir) / name
+        destination = root / name
         try:
             handle = destination.open("xb")
         except FileExistsError:
@@ -820,10 +874,10 @@ class LoadImageEndpoints:
                     return web.json_response(
                         {"success": False, "error": "Filename and folder must be strings"}, status=400
                     )
-                filename = filename.strip()
                 folder = folder.strip()
 
-                if not filename:
+                # Deletion must target the exact path shown in the picker.
+                if not filename.strip():
                     return web.json_response(
                         {"success": False, "error": "Filename is required"}, status=400
                     )
@@ -905,7 +959,9 @@ class LoadImageEndpoints:
                         full = os.path.join(root, f)
                         if not os.path.isfile(full):
                             continue
-                        rel = os.path.relpath(full, input_dir).replace("\\", "/")
+                        rel = os.path.relpath(full, input_dir).replace(os.sep, "/")
+                        if "\\" in rel:  # A literal backslash cannot address an image in the picker.
+                            continue
                         results.append(rel)
                 files = sorted(results)
                 return web.json_response({"success": True, "files": files})
@@ -941,7 +997,9 @@ class LoadImageEndpoints:
                         full = os.path.join(root, f)
                         if not os.path.isfile(full):
                             continue
-                        rel = os.path.relpath(full, output_dir).replace("\\", "/")
+                        rel = os.path.relpath(full, output_dir).replace(os.sep, "/")
+                        if "\\" in rel:
+                            continue
                         try:
                             mtime = os.path.getmtime(full)
                         except Exception:  # noqa: BLE001 - cache cleanup is best effort
@@ -1011,23 +1069,12 @@ class LoadImageEndpoints:
         async def upload_images_endpoint(request):
             # POST /eclipse-nova/load_image/upload (multipart/form-data)
             #
-            # Accepts one or more image files and copies them to the input folder.
-            # If a file with the same name exists, appends " (N)" to avoid overwriting.
-            # Returns the list of saved filenames.
+            # Return selected input paths in drop order, reusing byte-identical files.
             denial = global_mutation_denial(request)
             if denial is not None:
                 return denial
-            _img_exts = {
-                ".png",
-                ".jpg",
-                ".jpeg",
-                ".webp",
-                ".bmp",
-                ".gif",
-                ".tiff",
-                ".tif",
-            }
             saved = []
+            reused = 0
             errors = []
             try:
                 reader = await request.multipart()
@@ -1043,7 +1090,7 @@ class LoadImageEndpoints:
                     original_name = part.filename or ""
                     # Sanitize filename
                     safe_name = os.path.basename(original_name).strip()
-                    if not safe_name or ".." in safe_name or "\x00" in safe_name:
+                    if not safe_name or ".." in safe_name or "\x00" in safe_name or "\\" in safe_name:
                         errors.append(f"Invalid filename: {original_name}")
                         await read_stream_limited(
                             part, _MAX_IMAGE_BYTES, collect=False
@@ -1051,7 +1098,7 @@ class LoadImageEndpoints:
                         continue
 
                     ext = os.path.splitext(safe_name)[1].lower()
-                    if ext not in _img_exts:
+                    if ext not in _LOAD_IMAGE_EXTENSIONS:
                         errors.append(f"Unsupported format: {safe_name}")
                         await read_stream_limited(
                             part, _MAX_IMAGE_BYTES, collect=False
@@ -1065,17 +1112,17 @@ class LoadImageEndpoints:
                         errors.append(f"Empty file: {safe_name}")
                         continue
 
-                    final_name = await asyncio.to_thread(
+                    final_name, existing = await asyncio.to_thread(
                         _save_uploaded_image, input_dir, safe_name, data
                     )
 
                     saved.append(final_name)
-                    log.msg(
-                        "LoadImage", f"\u2713 Uploaded '{final_name}' to input folder"
-                    )
+                    reused += existing
+                    action = "Reused" if existing else "Uploaded"
+                    log.msg("LoadImage", f"\u2713 {action} '{final_name}' in input folder")
 
                 return web.json_response(
-                    {"success": True, "files": saved, "errors": errors}
+                    {"success": True, "files": saved, "errors": errors, "reused": reused}
                 )
             except ValueError as e:
                 log.warning("LoadImage", f"Rejected oversized upload: {e}")

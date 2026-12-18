@@ -242,14 +242,19 @@ function injectBrowserCSS() {
 .eclipse-image-browser-action{height:30px;min-width:30px;padding:0 8px;border:1px solid #484848;border-radius:5px;background:#2a2a2a;color:#ddd;cursor:pointer;white-space:nowrap}
 .eclipse-image-browser-action:hover,.eclipse-image-browser-action.active{background:#365a42;border-color:#4a8a5a}
 .eclipse-image-browser-action:disabled{opacity:.45;cursor:default}
-.eclipse-image-browser-status{min-height:17px;padding:4px 10px 0;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.eclipse-image-browser-status.error{color:#ffaaaa}
+.eclipse-image-browser-summary{display:flex;align-items:center;gap:5px;padding:6px 9px 0}
+.eclipse-image-browser-summary .eclipse-image-browser-action{height:26px}
+.eclipse-image-browser-status{flex:1;min-width:0;color:var(--en-muted,#aaa);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eclipse-image-browser-status.error,.eclipse-image-browser-summary .eclipse-image-browser-action.remove:not(:disabled){color:var(--en-error,#ffaaaa)}
 .eclipse-image-browser-viewport{position:relative;min-height:0;flex:1;overflow-y:auto;overscroll-behavior:contain;outline:none;scrollbar-gutter:stable}
 .eclipse-image-browser-resize-gutter{height:16px;flex:none;pointer-events:none}
 .eclipse-image-browser-virtual{position:relative;width:100%}
 .eclipse-image-browser-option{position:absolute;box-sizing:border-box;border:1px solid transparent;border-radius:5px;background:#292929;color:#ddd;cursor:pointer;overflow:hidden;text-align:left}
 .eclipse-image-browser-option:hover,.eclipse-image-browser-option.candidate{background:#383838;border-color:#666}
 .eclipse-image-browser-option.selected{border-color:#65a875;box-shadow:inset 0 0 0 1px #65a875;background:#314237}
+.eclipse-image-browser-viewport[aria-multiselectable=true] .eclipse-image-browser-option.selected{border-color:var(--en-accent,#65a875);box-shadow:inset 0 0 0 1px var(--en-accent,#65a875)}
+.eclipse-image-browser-check{position:absolute;top:7px;left:7px;width:19px;height:19px;display:grid;place-items:center;box-sizing:border-box;border:1px solid #fff;border-radius:4px;background:#171717bd;box-shadow:0 1px 3px #0008;color:white;font:bold 14px sans-serif}
+.eclipse-image-browser-option.selected .eclipse-image-browser-check{background:var(--en-selected-bg,#27643d);color:var(--en-selected-text,white);border-color:var(--en-accent,#65a875)}
 .eclipse-image-browser-option.grid{display:flex;flex-direction:column;align-items:stretch;padding:4px}
 .eclipse-image-browser-option.list{display:flex;align-items:center;gap:9px;padding:4px 8px}
 .eclipse-image-browser-thumb{display:block;flex:none;background:#151515;object-fit:contain;border-radius:3px}
@@ -299,7 +304,12 @@ export function createEclipseImageBrowser(options) {
     let gridButton = null;
     let listButton = null;
     let uploadAction = null;
+    let selectButton = null;
+    let clearButton = null;
     let deleteButton = null;
+    // Checked paths belong to this open picker only. The node still loads one image.
+    let marked = null;
+    let deleting = false;
     let resizeObserver = null;
     let renderFrame = 0;
     let revealOnNextRender = false;
@@ -368,6 +378,36 @@ export function createEclipseImageBrowser(options) {
         statusEl.classList.toggle('error', !!isError);
     }
 
+    function showCount() {
+        setStatus(marked ? `${marked.size} selected` : `${filtered.length} image${filtered.length === 1 ? '' : 's'}`);
+    }
+
+    function updateActions() {
+        if (!popover) return;
+        const busy = deleting || sourceTransitioning;
+        selectButton.disabled = busy;
+        selectButton.textContent = marked ? 'Done' : 'Select';
+        selectButton.setAttribute('aria-label', selectButton.textContent);
+        selectButton.title = marked ? 'Leave selection mode' : 'Select multiple images to delete';
+        selectButton.classList.toggle('active', !!marked);
+        clearButton.hidden = !marked;
+        clearButton.disabled = busy || !marked?.size;
+        deleteButton.disabled = busy || (marked ? !marked.size : !files.includes(selected));
+        deleteButton.textContent = marked ? `Delete (${marked.size})` : 'Delete';
+        deleteButton.title = marked ? 'Delete selected images' : 'Delete selected image';
+        deleteButton.setAttribute('aria-label', deleteButton.title);
+        viewport.setAttribute('aria-multiselectable', String(!!marked));
+        for (const button of sourceButtons.values()) button.disabled = deleting;
+    }
+
+    function setSelectMode(active) {
+        marked = active ? new Set() : null;
+        if (active) viewport.focus({ preventScroll: true });
+        updateActions();
+        showCount();
+        scheduleRender();
+    }
+
     function navigationFiles() {
         return filterAndSortImageFiles(files, '', sort);
     }
@@ -383,8 +423,13 @@ export function createEclipseImageBrowser(options) {
         nextButton.disabled = !canNavigate || selectedIndex === orderedFiles.length - 1;
     }
 
-    function recompute({ keepCandidate = false, revealSelected = false } = {}) {
+    function recompute({ keepCandidate = false, revealSelected = false, keepScroll = false } = {}) {
         filtered = filterAndSortImageFiles(files, query, sort);
+        if (marked?.size) {
+            // A search or refresh must never leave hidden files queued for deletion.
+            const visible = new Set(filtered);
+            for (const name of marked) if (!visible.has(name)) marked.delete(name);
+        }
         if (!keepCandidate) {
             candidateIndex = Math.max(0, filtered.indexOf(selected));
             if (!filtered.length) candidateIndex = -1;
@@ -393,8 +438,10 @@ export function createEclipseImageBrowser(options) {
         }
         if (viewport) {
             if (revealSelected) revealSelection();
-            else viewport.scrollTop = 0;
+            else if (!keepScroll) viewport.scrollTop = 0;
         }
+        updateActions();
+        showCount();
         updateNavigationButtons();
         scheduleRender();
     }
@@ -454,12 +501,14 @@ export function createEclipseImageBrowser(options) {
             const col = index % metrics.columns;
             const option = document.createElement('button');
             option.type = 'button';
+            if (marked) option.tabIndex = -1;
             option.id = optionId(index);
             option.className = `eclipse-image-browser-option ${layout}`;
-            option.classList.toggle('selected', filename === selected);
+            const checked = marked ? marked.has(filename) : filename === selected;
+            option.classList.toggle('selected', checked);
             option.classList.toggle('candidate', index === candidateIndex);
             option.setAttribute('role', 'option');
-            option.setAttribute('aria-selected', filename === selected ? 'true' : 'false');
+            option.setAttribute('aria-selected', String(checked));
             option.dataset.index = String(index);
             option.style.left = `${metrics.pad + col * (metrics.itemWidth + metrics.gap)}px`;
             option.style.top = `${metrics.pad + row * metrics.rowHeight}px`;
@@ -499,8 +548,17 @@ export function createEclipseImageBrowser(options) {
             label.textContent = filename;
             label.title = filename;
             option.append(img, label);
+            if (marked) {
+                const check = document.createElement('span');
+                check.className = 'eclipse-image-browser-check';
+                check.setAttribute('aria-hidden', 'true');
+                check.textContent = checked ? '✓' : '';
+                option.appendChild(check);
+            }
             option.addEventListener('pointerdown', stopNodePointer);
-            option.addEventListener('click', () => selectIndex(index));
+            option.addEventListener('click', () => {
+                if (source === renderedSource && filtered[index] === filename) selectIndex(index);
+            });
             virtual.appendChild(option);
         }
         if (candidateIndex >= 0) viewport.setAttribute('aria-activedescendant', optionId(candidateIndex));
@@ -559,7 +617,7 @@ export function createEclipseImageBrowser(options) {
         selected = filename;
         candidateIndex = filtered.indexOf(selected);
         setButtonText(mainButton, selected);
-        if (deleteButton) deleteButton.disabled = !selected;
+        updateActions();
         updateNavigationButtons();
         if (popover) revealSelection();
         else scheduleRender();
@@ -567,8 +625,21 @@ export function createEclipseImageBrowser(options) {
         if (closeAfter) close();
     }
 
-    async function selectIndex(index) {
-        await commitSelection(filtered[index], true);
+    function selectIndex(index) {
+        const file = filtered[index];
+        if (!file || deleting || sourceTransitioning) return;
+        if (!marked) {
+            void commitSelection(file, true);
+            return;
+        }
+        if (marked.has(file)) marked.delete(file);
+        else marked.add(file);
+        candidateIndex = index;
+        // Virtual rows are replaced on render. Keep keyboard focus on the list.
+        viewport.focus({ preventScroll: true });
+        updateActions();
+        showCount();
+        scheduleRender();
     }
 
     function navigateSelection(delta) {
@@ -595,6 +666,16 @@ export function createEclipseImageBrowser(options) {
     }
 
     function onKeyDown(event) {
+        const editingSearch = event.target === searchInput;
+        if (event.key === 'Delete') {
+            event.stopPropagation();
+            if (marked && !editingSearch) {
+                event.preventDefault();
+                if (!event.repeat) void runDelete();
+            }
+            return;
+        }
+        if (event.key !== 'Escape' && !editingSearch && !viewport.contains(event.target)) return;
         const columns = layoutMetrics().columns;
         const moves = {
             ArrowLeft: -1,
@@ -602,7 +683,6 @@ export function createEclipseImageBrowser(options) {
             ArrowUp: -columns,
             ArrowDown: columns,
         };
-        const editingSearch = event.target === searchInput;
         if (editingSearch && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End')) {
             return;
         }
@@ -614,10 +694,10 @@ export function createEclipseImageBrowser(options) {
             event.preventDefault();
             event.stopPropagation();
             moveCandidate(event.key === 'Home' ? -1 : 1, true);
-        } else if (event.key === 'Enter' && candidateIndex >= 0) {
+        } else if ((event.key === 'Enter' || (marked && event.key === ' ' && !editingSearch)) && candidateIndex >= 0) {
             event.preventDefault();
             event.stopPropagation();
-            void selectIndex(candidateIndex);
+            if (!event.repeat) selectIndex(candidateIndex);
         } else if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
@@ -647,6 +727,8 @@ export function createEclipseImageBrowser(options) {
 
     function onPopoverResize() {
         if (!popover) return;
+        // Loading a different graph can detach the trigger without disposing its widget.
+        if (!trigger.isConnected) { close(); return; }
         const rect = popover.getBoundingClientRect();
         const widthChanged = Math.abs(rect.width - appliedPopoverWidth) > 1;
         const heightChanged = Math.abs(rect.height - appliedPopoverHeight) > 1;
@@ -699,9 +781,24 @@ export function createEclipseImageBrowser(options) {
     }
 
     async function runDelete() {
-        if (!selected) return;
-        const result = await options.onDelete?.(selected, source);
-        if (result?.message) setStatus(result.message, result.success === false);
+        if (deleting || sourceTransitioning || !trigger.isConnected || !deleteButton || deleteButton.disabled) return;
+        const owner = popover, folder = source;
+        const targets = marked ? [...marked] : [selected];
+        viewport.focus({ preventScroll: true });
+        deleting = true;
+        updateActions();
+        setStatus('Deleting…');
+        try {
+            const result = await options.onDelete(targets, folder);
+            if (owner !== popover || source !== folder) return;
+            if (result.cancelled) showCount();
+            else setStatus(result.message, !result.success);
+        } catch (error) {
+            if (owner === popover && source === folder) setStatus(error.message, true);
+        } finally {
+            deleting = false;
+            updateActions();
+        }
     }
 
     function addToolbarButton(label, title, callback) {
@@ -737,9 +834,7 @@ export function createEclipseImageBrowser(options) {
         setStatus('Loading…');
         try {
             await options.onSourceChange?.(normalizedSource);
-            if (source === normalizedSource) {
-                setStatus(`${filtered.length} image${filtered.length === 1 ? '' : 's'}`);
-            }
+            if (source === normalizedSource) showCount();
         } catch (error) {
             if (source === normalizedSource) {
                 setStatus(error?.message || 'Unable to load images', true);
@@ -747,6 +842,7 @@ export function createEclipseImageBrowser(options) {
         } finally {
             if (transitionId === sourceTransitionId) {
                 sourceTransitioning = false;
+                updateActions();
                 updateNavigationButtons();
             }
         }
@@ -812,7 +908,6 @@ export function createEclipseImageBrowser(options) {
         listButton.classList.toggle('active', layout === 'list');
         gridButton.classList.toggle('active', layout === 'grid');
         const refreshButton = addToolbarButton('↻', 'Refresh images', () => void runRefresh());
-        deleteButton = addToolbarButton('⌫', 'Delete selected image', () => void runDelete());
         uploadAction = document.createElement('label');
         uploadAction.className = 'eclipse-image-browser-action';
         uploadAction.style.display = 'flex';
@@ -830,9 +925,17 @@ export function createEclipseImageBrowser(options) {
             void runUpload(input.files).finally(() => { input.value = ''; });
         });
         uploadAction.appendChild(input);
-        toolbar.append(searchInput, sortButton, listButton, gridButton, refreshButton, deleteButton, uploadAction);
+        toolbar.append(searchInput, sortButton, listButton, gridButton, refreshButton, uploadAction);
+        const summary = document.createElement('div');
+        summary.className = 'eclipse-image-browser-summary';
         statusEl = document.createElement('div');
         statusEl.className = 'eclipse-image-browser-status';
+        statusEl.setAttribute('role', 'status');
+        selectButton = addToolbarButton('Select', 'Select', () => setSelectMode(!marked));
+        clearButton = addToolbarButton('Clear', 'Clear selection', () => setSelectMode(true));
+        deleteButton = addToolbarButton('Delete', 'Delete selected image', () => void runDelete());
+        deleteButton.classList.add('remove');
+        summary.append(statusEl, clearButton, deleteButton, selectButton);
         viewport = document.createElement('div');
         viewport.className = 'eclipse-image-browser-viewport';
         viewport.setAttribute('role', 'listbox');
@@ -859,13 +962,11 @@ export function createEclipseImageBrowser(options) {
             popover?.classList.remove('eclipse-image-browser-drop');
             void runUpload(event.dataTransfer?.files);
         });
-        popover.append(sourceGroup, toolbar, statusEl, viewport, resizeGutter);
+        popover.append(sourceGroup, toolbar, summary, viewport, resizeGutter);
         document.body.appendChild(popover);
         mainButton.setAttribute('aria-expanded', 'true');
         quickUpload.style.display = source === 'input' ? '' : 'none';
         uploadAction.style.display = source === 'input' ? 'flex' : 'none';
-        deleteButton.disabled = !selected;
-        setStatus(`${filtered.length} image${filtered.length === 1 ? '' : 's'}`);
         outsidePointerHandler = (event) => {
             if (!popover?.contains(event.target) && !root.contains(event.target)) close();
         };
@@ -876,6 +977,7 @@ export function createEclipseImageBrowser(options) {
         resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(onPopoverResize) : null;
         resizeObserver?.observe(viewport);
         resizeObserver?.observe(popover);
+        resizeObserver?.observe(trigger);
         positionPopover();
         recompute({ revealSelected: true });
         queueMicrotask(() => searchInput?.focus({ preventScroll: true }));
@@ -904,7 +1006,10 @@ export function createEclipseImageBrowser(options) {
         gridButton = null;
         listButton = null;
         uploadAction = null;
+        selectButton = null;
+        clearButton = null;
         deleteButton = null;
+        marked = null;
         sourceButtons.clear();
         appliedPopoverWidth = 0;
         appliedPopoverHeight = 0;
@@ -916,15 +1021,14 @@ export function createEclipseImageBrowser(options) {
         selected = nextSelected || '';
         navigationFilesReady = true;
         setButtonText(mainButton, selected);
-        if (deleteButton) deleteButton.disabled = !selected;
-        recompute({ revealSelected: !!popover });
+        recompute({ revealSelected: !!popover && !marked, keepScroll: !!marked, keepCandidate: !!marked });
     }
 
     function setSelected(nextSelected) {
         selected = nextSelected || '';
         setButtonText(mainButton, selected);
         candidateIndex = filtered.indexOf(selected);
-        if (deleteButton) deleteButton.disabled = !selected;
+        updateActions();
         updateNavigationButtons();
         if (popover) revealSelection();
         else scheduleRender();
@@ -940,6 +1044,7 @@ export function createEclipseImageBrowser(options) {
         updateSourceControls();
         viewport?.setAttribute('aria-label', `${source} images`);
         if (changed) {
+            marked?.clear();
             query = '';
             if (searchInput) searchInput.value = '';
             recompute({ revealSelected: !!popover });

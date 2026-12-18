@@ -14,9 +14,28 @@ ordering, Refresh and Delete are inside that window. The grid adjusts the number
 of columns to its width and preserves thumbnail aspect ratios.
 
 Previous/next and Upload remain beside the filename. Images can also be dropped
-onto the preview or pasted while the node is selected. Deletion asks for
-confirmation and chooses an adjacent file afterward. A saved file that is missing
-stays named in the node instead of silently selecting another image.
+onto the preview or pasted while the node is selected. Load Image checks the
+input folder and its subfolders for the same filename. It selects an existing
+file only when every byte matches, including embedded metadata. A different
+file with the same name gets a numbered suffix such as `portrait (1).png`.
+Dropping it again reuses that numbered copy. For multiple files, the last
+successful selection becomes the active image.
+
+To clean up a folder, open the picker and click **Select**. Click images to
+check or uncheck them in the grid or list. The picker stays open and the node
+keeps its current image. **Clear** unchecks everything. Searching unchecks files
+outside the results, and switching between Input and Output clears the selection.
+
+Click **Delete (count)** or press **Delete** with the list focused. Review the
+folder and filenames before confirming permanent deletion. The picker stays
+open for another batch. Files that could not be deleted stay checked if they
+are still listed. Click **Done** to resume opening images with a single click.
+Closing the picker discards the checkmarks.
+
+In normal mode, **Delete** asks to remove the loaded image. In either mode, if
+you delete the loaded image, the node chooses a nearby remaining file or clears
+the preview if the folder is empty. If a saved file is missing when you open
+a workflow, the node keeps its name until you choose another image.
 
 Metadata includes embedded generation information in the pipe when available.
 The selected image is always previewed below the controls. Resize the node to
