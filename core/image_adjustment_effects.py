@@ -180,6 +180,38 @@ def apply_vignette(image, intensity, center_x, center_y):
     return image * mask
 
 
+def apply_film_texture(image, settings):
+    """Tone-dependent grain with independent shadow and highlight response."""
+    power = settings["film_power"]
+    if power == 0:
+        return image
+
+    scale, saturation = settings["film_scale"], settings["film_color"]
+    batch, height, width, _ = image.shape
+    # Model 1.5-pixel grain at scale 1. Below one pixel, reduce the apparent
+    # amplitude instead of supersampling the source or allocating a larger mask.
+    spacing = 1.5 * scale
+    h, w = (max(1, round(length / max(1., spacing))) for length in (height, width))
+    noise = image.new_empty((batch, h, w, 1)).normal_()
+    if saturation:
+        noise = torch.lerp(noise, image.new_empty((batch, h, w, 3)).normal_(), saturation)
+    if (h, w) != (height, width):
+        noise = torch.nn.functional.interpolate(
+            noise.movedim(-1, 1), size=(height, width), mode="bicubic", align_corners=False
+        ).movedim(1, -1)
+
+    # Keep the central response at 0.5 and taper toward the two endpoints.
+    # Work in luminance so monochrome grain stays achromatic on colored pixels.
+    luma = (image @ image.new_tensor([.299, .587, .114])).unsqueeze(-1)
+    dark = (1 - luma * (255 / 160)).clamp_min_(0)
+    light = ((luma * 255 - 200) / 55).clamp_min_(0)
+    response = .5 + dark * (settings["film_shadows"] - .5) + light * (settings["film_highlights"] - .5)
+    # Calibrated on flat tones. At scale 0.5 and power 0.1, half-color grain
+    # has a mid-gray standard deviation of about 2.4 levels on an 8-bit image.
+    amplitude = response * (1.15 - .3 * luma) * (power * min(1., spacing) / 3)
+    return torch.addcmul(image, noise, amplitude).clamp_(0, 1)
+
+
 def apply_film_grain(image, strength, size, saturation):
     if strength <= 0.0:
         return image

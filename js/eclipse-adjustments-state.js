@@ -14,12 +14,21 @@ export class AdjustmentsState {
         if (spec.batch_size && config?.processing && typeof config.processing === 'object' && !Object.hasOwn(config.processing, 'batch_size')) {
             config.processing.batch_size = spec.batch_size.default;
         }
+        this.editor = clone(editor);
+        for (const [group, names] of Object.entries(spec.backfill ?? {})) {
+            for (const values of [config?.[group], this.editor.drafts?.[group]]) {
+                if (!values || typeof values !== 'object' || Array.isArray(values)) continue;
+                for (const name of names) {
+                    if (!Object.hasOwn(values, name)) values[name] = spec.groups[group][name].default;
+                }
+            }
+        }
         if (!fieldsMatch(config, ['version', 'processing', ...Object.keys(spec.groups)]) || config.version !== 1
             || !fieldsMatch(config.processing, Object.keys(spec.processing))
             || ['detail_enhance', 'per_frame', 'cpu_threads'].some(key => typeof config.processing[key] !== 'boolean')
             || Object.entries(spec.groups).some(([key, fields]) => !(spec.optional.includes(key) && config[key] === null)
                 && !fieldsMatch(config[key], Object.keys(fields)))) throw Error('Expected version 1 image adjustments configuration.');
-        this.spec = spec; this.config = config; this.editor = clone(editor);
+        this.spec = spec; this.config = config;
         this.editor.detailEnabled = this.effectEnabled('detail');
     }
     value() { return JSON.stringify(this.config); }

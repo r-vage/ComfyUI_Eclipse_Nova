@@ -1,7 +1,7 @@
 /** Eclipse Nova structured sampler editors, mounted identically in both renderers. */
 import { fitNodeToWidgets, forwardCanvasNavigation, isConfiguringGraph } from './eclipse-widget-utils.js';
 import { app, api } from './comfy/index.js';
-import { NODE_IDS, SETTINGS_ID, WIDGET_TYPE, EDITOR_KEY, SamplerState, clone, validSeed, nextSeed } from './eclipse-sampler-state.js';
+import { NODE_IDS, SETTINGS_ID, WIDGET_TYPE, EDITOR_KEY, SamplerState, clone, validSeed, nextSeed, usesPipeSeed } from './eclipse-sampler-state.js';
 import { SamplerForm } from './eclipse-sampler-form.js';
 import { installQueueHook } from './eclipse-sampler-queue.js';
 import { ensurePanelStyle } from './eclipse-panel-controls.js';
@@ -143,7 +143,7 @@ app.registerExtension({
                 const controller = controllers.get(this), seed = output?.eclipse_seed?.[0];
                 if (controller && validSeed(seed)) controller.edit(state => {
                     const submitted = output?.eclipse_local_seed?.[0];
-                    const deferred = state.config.parameters.allow_overwrite || (state.config.profile === 'detailer_auto'
+                    const deferred = usesPipeSeed(state.config) || (state.config.profile === 'detailer_auto'
                         && (state.config.parameters.stop_detection || state.config.parameters.stop_segmentation));
                     if (submitted && deferred
                         && JSON.stringify(state.config.seed) === JSON.stringify(submitted)) {

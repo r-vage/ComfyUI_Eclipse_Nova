@@ -17,6 +17,28 @@ def choice(label, default, values):
     return {"label": label, "default": default, "choices": values}
 
 
+# Keep each method's values when switching or disabling the section.
+SHARPEN_OPTIONS = {
+    "method": choice("Method", "smart", {
+        "smart": "Smart", "rcas": "RCAS", "adaptive_usm": "Adaptive USM",
+        "high_pass": "High Pass", "deconvolution": "Deconvolution",
+    }),
+    "rcas_strength": number("RCAS strength", .5, 0, 1, .01),
+    "adaptive_usm_strength": number("Strength", .5, 0, 3, .01),
+    "adaptive_usm_radius": number("Radius", 1., .5, 5, .1),
+    "adaptive_usm_threshold": number("Threshold", .05, 0, 1, .01),
+    "high_pass_strength": number("Strength", .5, 0, 3, .01),
+    "high_pass_radius": number("Radius", 1., .5, 5, .1),
+    "deconvolution_strength": number("Strength", .5, 0, 1, .01),
+    "deconvolution_radius": number("Radius", 1., .5, 5, .1),
+    "deconvolution_iterations": number("Iterations", 10, 1, 100),
+}
+# Only these fields may be absent from older version 1 groups and editor drafts.
+BACKFILL = {
+    "sharpen": tuple(SHARPEN_OPTIONS),
+    "finish": ("grain_mode", "film_power", "film_scale", "film_color", "film_shadows", "film_highlights"),
+}
+
 GROUPS = {
     "soften": {
         "method": choice("Method", "wavelet", {key: label for key, label in [
@@ -62,6 +84,7 @@ GROUPS = {
         "strength": number("LUT strength", 1, 0, 1, .01),
     },
     "sharpen": {
+        **SHARPEN_OPTIONS,
         "amount": number("Amount", 5, 0, 25, .5),
         "blend": number("Blend", .5, 0, 1, .01),
         "noise_radius": number("Noise radius", 7, 1, 25),
@@ -72,9 +95,15 @@ GROUPS = {
         "center_x": number("Center X", .5, 0, 1, .01),
         "center_y": number("Center Y", .5, 0, 1, .01),
         "aberration": number("Chromatic aberration", 0, 0, 1, .01),
-        "grain": number("Grain strength", 0, 0, 1, .01),
+        "grain_mode": choice("Grain mode", "classic", {"classic": "Classic", "film": "Film"}),
+        "grain": number("Grain strength", 0, 0, 1, .001),
         "grain_size": number("Grain size", 1, 1, 10, .1),
         "grain_color": number("Grain color", 0, 0, 1, .01),
+        "film_power": number("Grain power", .1, 0, 1, .01),
+        "film_scale": number("Grain scale", .5, .1, 10, .1),
+        "film_color": number("Grain saturation", .5, 0, 1, .01),
+        "film_shadows": number("Grain shadows", .6, 0, 1, .01),
+        "film_highlights": number("Grain highlights", .2, 0, 1, .01),
     },
 }
 BATCH_SIZE = number("Frames per batch", 4, 1, 32)
@@ -126,19 +155,35 @@ TOOLTIPS = {
         "strength": "Blend with the LUT result: 0 skips it, 1 applies it fully. Unused when LUT file is None. Does not control solarize.",
     },
     "sharpen": {
+        "method": "Choose a sharpening method. Only the visible controls apply. Switching methods keeps your other settings.",
+        "rcas_strength": "Sharpen fine detail according to nearby contrast. 0 bypasses sharpening, 0.50 is a moderate starting point and 1 is full strength.",
+        "adaptive_usm_strength": "Control the strength of the adaptive unsharp mask. 0 bypasses sharpening. Above 1 can emphasize noise and halos.",
+        "adaptive_usm_radius": "Gaussian blur sigma in pixels. Start at 1 for fine detail. Larger values enhance broader edges.",
+        "adaptive_usm_threshold": "Reduce sharpening where local contrast is low. Raise this to protect smooth areas. At 0, the result matches High Pass at the same strength and radius.",
+        "high_pass_strength": "Control how much fine detail is added back across the whole image. 0 bypasses sharpening. High values can amplify texture and noise.",
+        "high_pass_radius": "Gaussian blur sigma in pixels. Smaller values emphasize fine textures. Larger values increase contrast around broader edges.",
+        "deconvolution_strength": "Blend the original with the Richardson–Lucy result. 0 bypasses processing and 1 applies the full result.",
+        "deconvolution_radius": "Estimate the Gaussian blur sigma in pixels. Start at 1. Too large a value can create rings around edges.",
+        "deconvolution_iterations": "Number of Richardson–Lucy updates. Start at 10. More iterations take longer and may amplify noise or halos.",
         "amount": "Fixed 3×3 sharpening at the final resolution: 1 is neutral, above 1 sharpens, between 0 and 1 softens; 0 skips this branch. Requires Blend above 0. Inspect at 100% zoom; increasing Amount does not widen the sharpening radius.",
         "blend": "Mix the noise-reduced image (0) with the sharpened original (1). At 0, Amount has no effect; at 1, Noise radius and Preserve edges have no effect. This is not an overall effect opacity; disable Smart sharpen to bypass both branches.",
         "noise_radius": "Neighborhood size for bilateral noise reduction, not the sharpening radius. 1 disables noise reduction; larger values smooth broader neighborhoods. Only contributes when Blend is below 1.",
         "preserve_edges": "Protect color boundaries during noise reduction. Higher values smooth less across edges; they do not add sharpening. Only contributes with Noise radius above 1 and Blend below 1. The strongest protection is reached at 0.95.",
     },
     "finish": {
+        "grain_mode": "Classic keeps the original midtone grain. Film uses separate power, scale, saturation, shadow and highlight settings. Switching modes retains both sets of values.",
         "vignette": "Darken toward the edges around Center X/Y. 0 is off; larger values darken more. Applied after Smart sharpen.",
         "center_x": "Horizontal vignette center: 0 = left, 0.5 = middle, 1 = right. Unused when Vignette is 0.",
         "center_y": "Vertical vignette center: 0 = top, 0.5 = middle, 1 = bottom. Unused when Vignette is 0.",
         "aberration": "Separate red and blue channels radially toward the edges. 0 is off; larger values increase color fringing. Applied after sharpening, so it can reduce perceived crispness.",
-        "grain": "Add random film grain last, strongest in midtones. 0 disables it; larger values add more noise. Enabled grain changes on each execution and invalidates cached results.",
+        "grain": "Classic grain is strongest in midtones. Enter the noise amplitude directly from 0 to 1. A strength of 0.20 is twice as strong as 0.10. Set it to 0 to turn grain off.",
         "grain_size": "Grain texture size in output pixels. 1 uses fine pixel noise; larger values produce broader, smoother grain. Unused when Grain strength is 0.",
         "grain_color": "0 uses monochrome grain; 1 uses fully colored grain, with a blend between them. Unused when Grain strength is 0.",
+        "film_power": "Film grain intensity from 0 to 1. Start at 0.10 for a fine texture. Set power to 0 to turn grain off.",
+        "film_scale": "Smaller values give finer grain. Start at 0.50 for a subtle texture or raise the scale for coarser grain.",
+        "film_color": "Blend monochrome noise at 0 with independent red, green and blue noise at 1. A value of 0.50 mixes both.",
+        "film_shadows": "Control the grain in dark tones. Raise this value for more texture in the shadows without changing highlights.",
+        "film_highlights": "Control the grain in bright tones. Lower this value to keep highlights cleaner without changing shadows.",
     },
 }
 MODE_TOOLTIPS = {
@@ -146,7 +191,7 @@ MODE_TOOLTIPS = {
     "scale": "Enable model upscaling and/or resampling. When disabled, upscale_by is ignored and the input dimensions stay unchanged. Settings are retained.",
     "supersample": TOOLTIPS["scale"]["supersample"],
     "color_match": "Match colors to the first source frame across the clip before manual adjustments. Connect image_ref to use external reference colors.",
-    "sharpen": "Enable final 3×3 sharpening blended with bilateral noise reduction, after scaling and grading. Independent of Detail & blur's Sharpness. Disabling bypasses both branches and retains settings.",
+    "sharpen": "Sharpen after scaling and grading. Select Smart, RCAS, Adaptive USM, High Pass or Deconvolution. Disabling retains all method settings.",
     "detail": "Enable the Detail & blur section. Disabling bypasses its sharpness, blur, edge enhancement and Detail filter, hides the section and retains its settings for re-enabling.",
     "detail_enhance": "Apply the PIL DETAIL filter after the controls in Detail & blur. It adds fine contrast independently of Sharpness and Smart sharpen.",
     "per_frame": "Finish one frame at a time. Turn off to process a bounded number of frames together using Frames per batch.",
@@ -175,7 +220,7 @@ def editor_spec():
     for group, fields in groups.items():
         for key, field in fields.items():
             field["tooltip"] = TOOLTIPS[group][key]
-    return {"groups": groups, "optional": OPTIONAL, "processing": dict(PROCESSING),
+    return {"groups": groups, "optional": OPTIONAL, "processing": dict(PROCESSING), "backfill": BACKFILL,
             "batch_size": {**BATCH_SIZE, "tooltip": MODE_TOOLTIPS["batch_size"]},
             "mode_tooltips": dict(MODE_TOOLTIPS),
             "files": {key: folder_paths.get_filename_list(key) for key in ["luts", "upscale_models"]}}
@@ -212,6 +257,9 @@ def validate_configuration(raw, *, check_files=True):
         values = config[group]
         if group in OPTIONAL and values is None:
             continue
+        if isinstance(values, dict):
+            for key in BACKFILL.get(group, ()):
+                values.setdefault(key, fields[key]["default"])
         require_fields(values, fields, name=group.replace("_", " ").title())
         for key, field in fields.items():
             value = values[key]
@@ -229,9 +277,13 @@ def validate_configuration(raw, *, check_files=True):
     return config
 
 
+def grain_strength(finish):
+    return finish["film_power"] if finish["grain_mode"] == "film" else finish["grain"]
+
+
 def configuration_fingerprint(raw):
     config = validate_configuration(raw, check_files=False)
-    if config["finish"]["grain"] > 0:
+    if grain_strength(config["finish"]) > 0:
         return float("nan")
     files = []
     for category, name in [("upscale_models", (config["scale"] or {}).get("model")),

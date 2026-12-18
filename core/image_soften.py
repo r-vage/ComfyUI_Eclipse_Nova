@@ -24,9 +24,9 @@ def _windows(image, radius):
             tile = padded[:, :, y:y + h + 2 * radius, x:x + w + 2 * radius]
             yield y, x, h, w, tile.unfold(2, size, 1).unfold(3, size, 1)
 
-def _gaussian_kernel_1d(sigma, device, dtype):
-    # Create a 1D Gaussian kernel with radius = ceil(2*sigma).
-    radius = max(int(sigma * 2 + 0.5), 1)
+def _gaussian_kernel_1d(sigma, device, dtype, *, truncate=2):
+    # Softening uses two standard deviations. Sharpening uses three.
+    radius = max(int(sigma * truncate + 0.5), 1)
     size = 2 * radius + 1
     x = torch.arange(size, device=device, dtype=dtype) - radius
     kernel = torch.exp(-0.5 * (x / max(sigma, 1e-6)) ** 2)
@@ -34,11 +34,11 @@ def _gaussian_kernel_1d(sigma, device, dtype):
     return kernel, radius
 
 
-def _gaussian_blur(img_bchw, sigma):
+def _gaussian_blur(img_bchw, sigma, *, truncate=2):
     # Separable Gaussian blur on BCHW tensor.
     if sigma <= 0:
         return img_bchw
-    kernel, radius = _gaussian_kernel_1d(sigma, img_bchw.device, img_bchw.dtype)
+    kernel, radius = _gaussian_kernel_1d(sigma, img_bchw.device, img_bchw.dtype, truncate=truncate)
     C = img_bchw.shape[1]
     # Horizontal pass
     kh = kernel.view(1, 1, 1, -1).expand(C, -1, -1, -1)

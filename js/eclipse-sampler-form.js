@@ -29,7 +29,10 @@ export class SamplerForm {
             ? ['allow_overwrite', 'noise_mask', 'force_inpaint', 'inpaint_model', 'tiled_encode', 'tiled_decode',
                 ...(spec.profile === 'detailer' ? ['live_preview'] : [])].map(key => [key, spec.fields[key].label, p[key] === true]) : [
             ['allow_overwrite', 'Use pipe settings', p.allow_overwrite],
-            ...(spec.profile === 'advanced' ? [['decode', 'Decode', p.decode !== false]] : []),
+            ...(spec.profile === 'advanced' ? [
+                ['local_seed', 'Local seed', config.seed.source === 'local'],
+                ['decode', 'Decode', p.decode !== false],
+            ] : []),
             ['tiled_decode', 'Tiled decode', p.tiled_decode], ['alpha', 'Alpha', p.alpha === true],
             ['preview_mode', 'Preview', p.preview_mode === 'Preview'],
         ];
@@ -46,6 +49,7 @@ export class SamplerForm {
         if (!collapsed) for (const [key, label, enabled] of choices) {
             const control = button(label, label, () => this.edit(state => {
                 if (settings) state.toggle(key);
+                else if (key === 'local_seed') state.config.seed.source = enabled ? 'pipe' : 'local';
                 else state.config.parameters[key] = key === 'preview_mode' ? enabled ? 'None' : 'Preview' : !enabled;
             }));
             if (spec.fields[key]?.tooltip) control.title = spec.fields[key].tooltip;
@@ -53,7 +57,8 @@ export class SamplerForm {
             if (key === 'allow_overwrite') control.title = settings
                 ? 'Allow direct inputs in IO Sampler Settings to override values from this pipe.'
                 : 'Use values supplied by the pipe. Missing pipe values use the local settings below.';
-            if (spec.profile === 'advanced' && key === 'allow_overwrite') control.title = 'Use the pipe seed, explicit IO inputs, upscale, preview and decode settings. Standard mode also uses Smart Model Loader sampler defaults. Two-stage ignores those defaults.';
+            if (spec.profile === 'advanced' && key === 'allow_overwrite') control.title = 'Use explicit IO settings, upscale, preview and decode. Only standard mode uses Smart Model Loader sampler defaults. Local seed controls the base seed separately.';
+            if (key === 'local_seed') control.title = 'On uses the local base seed. Off uses the pipe seed when supplied and falls back to the local seed. Independent of Use pipe settings.';
             if (spec.profile === 'detailer_auto' && key === 'allow_overwrite') control.title = 'Use supplied sampler, scheduler, steps, CFG, denoise and seed values. Hides the Sampler section; missing pipe values keep its saved local settings. Cycles stays local under Sizing.';
             if (key === 'latent_upscale') { control.disabled = !p.two_stage; control.title = 'Resize the latent between stages. Only available in two-stage mode.'; }
             if (key === 'alpha') control.title = 'Keep decoded transparency. Off by default to return RGB instead of RGBA.';
@@ -155,7 +160,8 @@ export class SamplerForm {
             group.append(element('div', 'en-panel-note', notes[key]));
         });
         this.section(content, 'seed', 'Seed', group => {
-            this.seed(group);
+            if (this.state.config.seed.source === 'local') this.seed(group);
+            else group.append(element('div', 'en-panel-note', 'Use the pipe seed when supplied. Enable Local seed to edit the fallback.'));
             if (p.two_stage) {
                 const label = element('label', 'en-panel-field'), input = element('input');
                 input.type = 'text'; input.inputMode = 'numeric'; input.placeholder = 'Base seed + offset';
@@ -252,6 +258,7 @@ export class SamplerForm {
         if (key === 'sizing') return `${p.guide_size_for ? 'BBox' : 'Crop'} ${p.guide_size} · max ${p.max_size}`;
         if (key === 'seed') {
             const seed = this.state.config.seed;
+            if (seed.source === 'pipe') return this.state.editor.lastSeed ? `Pipe · last ${this.state.editor.lastSeed}` : 'Pipe or local fallback';
             if (seed.policy === 'random') return 'Random each run';
             const policy = { increment: 'Increment · ', decrement: 'Decrement · ' }[seed.policy] ?? '';
             return `${policy}${seed.value}`;

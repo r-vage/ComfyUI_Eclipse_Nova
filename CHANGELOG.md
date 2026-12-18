@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-18
+
+### Version: 1.2.6
+
+- **Feat**
+  - Image Filter Adjustments Advanced adds RCAS, Adaptive USM, High Pass and Deconvolution under Smart sharpen. Each method keeps its own settings.
+  - Lens & grain adds Film mode with separate power, scale, saturation, shadow and highlight controls.
+  - Classic grain strength now shows the stored amplitude directly from 0 to 1. Enter 0.10 for an amplitude of 0.10. Saved workflows retain their original intensity.
+  - Eclipse KSampler Advanced adds Moss J1b_v4 and updates RedMOSS v3. Both use res_multistep with simple, 15 steps at CFG 2.2, 1.27× latent upscale and steps 12–20 at CFG 1.5 with DiT skip guidance.
+  - Eclipse KSampler Advanced adds Local seed alongside Use pipe settings. Turn Local seed off to use the incoming PIPE seed with a local fallback. Existing workflows keep their previous seed choice.
+- **Changed files**
+  - .defaults/presets/samplers/Moss J1b_v4.json.example
+  - .defaults/presets/samplers/RedMOSS v3.json.example
+  - core/image_adjustment_effects.py
+  - core/image_adjustments.py
+  - core/image_adjustments_configuration.py
+  - core/image_metadata_graph.py
+  - core/image_soften.py
+  - core/sampler_configuration.py
+  - js/eclipse-adjustments-form.js
+  - js/eclipse-adjustments-state.js
+  - js/eclipse-sampler-form.js
+  - js/eclipse-sampler-presets.js
+  - js/eclipse-sampler-queue.js
+  - js/eclipse-sampler-state.js
+  - js/eclipse-sampler.js
+  - py/RvSampler_KSamplerAdvanced.py
+  - pyproject.toml
+
 ## 2026-12-16
 
 ### Version: 1.2.5

@@ -17,6 +17,11 @@ export const FEATURES = [
 ];
 const keysFor = key => key === 'noise' ? ['sigmas_denoise', 'noise_strength'] : [key];
 
+export function usesPipeSeed(config) {
+    if (config.profile === 'advanced' && config.seed?.source !== undefined) return config.seed.source === 'pipe';
+    return config.profile !== 'settings' && config.parameters.allow_overwrite === true;
+}
+
 export function parseConfiguration(raw) {
     const config = typeof raw === 'string' ? JSON.parse(raw) : clone(raw);
     if (config?.version !== 1 || !['settings', 'sampler', 'detailer', 'detailer_auto', 'advanced'].includes(config.profile)
@@ -54,6 +59,10 @@ export class SamplerState extends SeedState {
             for (const [key, field] of Object.entries(spec.fields)) if (!Object.hasOwn(p, key)) p[key] = clone(field.default);
         }
         if (spec.profile === 'advanced') {
+            // Migrate the former combined switch once, before either option is edited.
+            const seed = this.config.seed;
+            if (seed && !Object.hasOwn(seed, 'source')) seed.source = usesPipeSeed(this.config) ? 'pipe' : 'local';
+            if (!['local', 'pipe'].includes(seed?.source)) throw Error('Base seed source must be local or pipe.');
             for (const key of ['second_denoise', 'decode']) {
                 if (spec.fields[key] && !Object.hasOwn(this.config.parameters, key)) this.config.parameters[key] = spec.fields[key].default;
             }

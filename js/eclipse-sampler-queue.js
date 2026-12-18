@@ -1,5 +1,5 @@
 /** Resolve seeds only on submission; accepted queues advance the editor. */
-import { NODE_IDS, EDITOR_KEY, queueConfiguration, nextSeed, clone } from './eclipse-sampler-state.js';
+import { NODE_IDS, EDITOR_KEY, queueConfiguration, nextSeed, clone, usesPipeSeed } from './eclipse-sampler-state.js';
 import { queueEntries } from './eclipse-execution-scope.js';
 
 function liveNode(graph, path) {
@@ -25,7 +25,7 @@ export function installQueueHook(api, app, controllers) {
             const before = JSON.parse(node.inputs.configuration);
             // The server knows whether a pipe contains a seed. It resolves and
             // reports the effective seed when pipe priority is selected.
-            if (!before.seed || (['sampler', 'detailer', 'detailer_auto', 'advanced'].includes(before.profile) && before.parameters.allow_overwrite)) continue;
+            if (!before.seed || usesPipeSeed(before)) continue;
             // An intermediate review can interrupt before sampling starts.
             // Advance this seed only after the server returns the final result.
             if (before.profile === 'detailer_auto' && (before.parameters.stop_detection || before.parameters.stop_segmentation)) continue;
@@ -36,6 +36,7 @@ export function installQueueHook(api, app, controllers) {
             const saved = savedNode(snapshot.workflow, id);
             if (saved) {
                 saved.widgets_values = [raw]; saved.properties ??= {};
+                if (saved.widgets_values_named) saved.widgets_values_named.configuration = raw;
                 saved.properties[EDITOR_KEY] ??= {}; saved.properties[EDITOR_KEY].lastSeed = seed.value;
             }
             updates.push({ controller: controllers.get(liveNode(app.rootGraph ?? app.graph, id)), before, seed });
@@ -45,7 +46,7 @@ export function installQueueHook(api, app, controllers) {
             if (!controller || controller.disposed || controller.invalid) continue;
             controller.edit(state => {
                 if (JSON.stringify(state.config.seed) === JSON.stringify(before.seed)
-                    && state.config.parameters.allow_overwrite === before.parameters.allow_overwrite) {
+                    && (before.profile === 'advanced' || state.config.parameters.allow_overwrite === before.parameters.allow_overwrite)) {
                     state.config.seed = nextSeed(seed);
                 }
                 state.editor.lastSeed = seed.value;

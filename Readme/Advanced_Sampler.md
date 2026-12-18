@@ -19,9 +19,27 @@ Supply a latent or an image in the PIPE. Sampling requires a model and positive
 conditioning. Each active stage must use CFG 1 when negative conditioning is
 omitted. Skipping both stages allows latent upscale without a model or conditioning.
 A VAE is required to encode an image or decode the final latent.
-**Use pipe settings** accepts the pipe seed and explicit inputs from **IO KSampler**.
-It also accepts controls for upscale, preview and decode. Missing values stay local.
-Turn it off to use all settings and seeds from the panel.
+
+**Local seed** controls the base seed independently of **Use pipe settings**.
+Turn it on to use the Seed section. Turn it off to use the incoming PIPE seed.
+A Seed node connected to **IO KSampler** replaces the loader's seed, including
+when the connected value is zero. If neither supplies a seed, the sampler uses
+the saved local value and its queue policy. A supplied PIPE seed leaves that
+local value and policy untouched in the editor.
+
+| Use pipe settings | Local seed | Sampling settings | Base seed |
+|---|---|---|---|
+| Off | Off | Panel or preset | PIPE, with local fallback |
+| Off | On | Panel or preset | Local |
+| On | Off | PIPE overrides | PIPE, with local fallback |
+| On | On | PIPE overrides | Local |
+
+When opening a workflow saved before the switches were separated, **Local seed**
+starts on if **Use pipe settings** was off, and off if it was on. This preserves
+the previous seed choice. Save once after changing either switch.
+
+**Use pipe settings** accepts explicit inputs from **IO KSampler** for both
+stages, upscale, preview and decode. Missing values stay local.
 
 - **Standard** mode accepts the Smart Model Loader sampler, scheduler, steps,
   CFG and denoise when **Use pipe settings** is on.
@@ -57,7 +75,7 @@ CFG, denoise, step ranges and noise options, plus latent upscale, Qwen schedule,
 DiT guidance and Detail Daemon settings. Inactive settings are retained so they
 remain available when their mode is enabled again.
 
-Seeds and the Stage 2 seed offset, **Use pipe settings**, preview and decode
+Seeds, the Stage 2 seed offset, **Local seed**, **Use pipe settings**, preview and decode
 preferences stay with each node. With **Use pipe settings** enabled, explicit
 IO inputs take priority over preset values. The workflow supplies model and
 conditioning connections.
@@ -67,21 +85,23 @@ saved in the workflow. Presets are stored in this checkout's
 `presets/samplers/` folder; workflows retain their loaded settings independently
 of those files.
 
-**Moss J1b_v2**, **Moss Moody_v2.2** and **RedMOSS v3** are bundled in
+**Moss J1b_v2**, **Moss J1b_v4**, **Moss Moody_v2.2** and **RedMOSS v3** are bundled in
 `.defaults/presets/samplers/` and extracted once at startup. Existing presets,
 later edits and deletions survive restarts and bundled updates.
 
-### RedMOSS v3
+### Moss J1b_v4 and RedMOSS v3
 
-Both stages use `er_sde` with `simple`. Stage 1 runs 20 steps at CFG 2.5 with
-full denoise. Stage 2 adds fresh noise and runs 25 steps at CFG 1 with denoise
-0.5. Keep the Stage 2 start and stop at 25 to use denoise mode.
+Both presets use the same two-stage recipe with `res_multistep` and `simple`.
+Stage 1 runs all 15 steps at CFG 2.2. Stage 2 adds fresh noise and runs the
+last 8 steps of a 20-step schedule at CFG 1.5. Start 12 and Stop 20 select
+range mode, so the saved Denoise value of 0.20 is inactive. DiT skip guidance
+uses single layer 22 from 0 to 0.5. Detail Daemon is off.
 
-In IGEN ONE N.8, keep **Use pipe settings** on to use **Image Seed** with this
-preset. The loader's standard sampler settings can stay unchanged. Stage 2 uses
+In IGEN ONE N.8, turn **Local seed** and **Use pipe settings** off to combine
+**Image Seed** with the preset's sampler settings. Stage 2 uses
 the base seed plus the node's offset unless you supply a separate seed.
 
-The preset uses 1.27× bicubic latent upscaling. From a 768×1360 Flux2 latent,
+Both presets use 1.27× bicubic latent upscaling. From a 768×1360 Flux2 latent,
 this gives 976×1728. The original workflow decodes, sharpens with RCAS, resizes
 to 972×1728 with RTX VSR and re-encodes between stages. Those image operations
 are outside the sampler preset. Set the input size in the workflow and configure
@@ -164,7 +184,9 @@ Stage 2 uses 25 steps, CFG 3, er_sde/beta and range 9–25. Both add noise;
 only Stage 1 retains leftover noise. Bicubic latent upscale at 2× starts enabled,
 and the Stage 2 seed offset is 88. Existing saved node settings remain unchanged.
 
-The Seed section controls the base seed and an optional explicit Stage 2 seed.
+Enable **Local seed** to edit the base seed or its fallback policy. The Seed
+section always offers the Stage 2 seed and offset in two-stage mode.
+**Use pipe settings** controls overrides of these two Stage 2 fields.
 When Stage 2 seed is empty, Stage 2 uses base seed + offset, wrapping
 within the unsigned 64-bit range. Offset 0 reuses the base seed. An explicit Stage 2 seed takes priority over the offset. Randomization is
 resolved once per queue. Image Selector confirmation freezes that base seed.
@@ -279,7 +301,7 @@ Two-stage and Latent upscale, using bicubic at **1.5×** with these settings:
 Use seed offset **0** if both native samplers shared the same seed. Optional
 Qwen schedule, DiT guidance and Detail Daemon must be off to reproduce the
 unpatched samplers. With **Use pipe settings** enabled, check any explicit
-IO overrides and the pipe seed.
+IO overrides. With **Local seed** off, check the incoming PIPE seed.
 
 ComfyUI calculates `int(4 / 0.39) = 10` schedule steps and keeps the last four.
 For this recipe, 4 steps with denoise 0.39 uses the same sigmas as 10 steps with

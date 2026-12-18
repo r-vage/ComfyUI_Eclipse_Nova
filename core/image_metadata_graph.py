@@ -109,7 +109,12 @@ class _GraphReader:
         parameters = config.get("parameters", config.get("sampler", {}))
         parameters = parameters if isinstance(parameters, dict) else {}
         pipe = inputs.get("pipe", inputs.get("pipe_opt"))
-        if parameters.get("allow_overwrite") or inputs.get("allow_overwrite"):
+        prefer_pipe = parameters.get("allow_overwrite") or inputs.get("allow_overwrite")
+        if field == "seed" and config.get("profile") == "advanced":
+            source = metadata_object(config.get("seed")).get("source")
+            if source in ("pipe", "local"):
+                prefer_pipe = source == "pipe"
+        if prefer_pipe:
             result = self.value(pipe, field, trail)
             if result is not None:
                 return result

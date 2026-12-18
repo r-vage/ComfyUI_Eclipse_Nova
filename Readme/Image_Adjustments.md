@@ -43,8 +43,8 @@ Sections follow the execution order:
 | **Color & light** | Brightness → multiplicative contrast → saturation → temperature/tint → hue. Neutral defaults leave the image unchanged. |
 | **Detail & blur** | PIL sharpness → blur passes → Gaussian blur → edge enhancement → optional Detail filter. Sharpness 1 is neutral. |
 | **LUT & solarize** | Solarize, followed by a 3D `.cube` LUT with adjustable strength. Solarize 0 is off. |
-| **Smart sharpen** | Sharpen amount/blend, bilateral noise radius and edge preservation. Independent of the simpler PIL Sharpness control. |
-| **Lens & grain** | Vignette and its center → chromatic aberration → film grain. Grain is last and changes on each run when enabled. |
+| **Smart sharpen** | Choose Smart, RCAS, Adaptive USM, High Pass or Deconvolution. Each method works independently of PIL Sharpness. |
+| **Lens & grain** | Vignette and its center → chromatic aberration → Classic or Film grain. Enabled grain changes on each run. |
 
 Soften, Scale, Color match, Detail & blur and Smart sharpen are off initially.
 Their Mode buttons show the corresponding section. The other three sections
@@ -60,21 +60,58 @@ with active detail settings keep those settings and show the section automatical
 
 ## Film grain
 
-For fine monochrome grain, open **Lens & grain** and start with **Grain strength
-1.00**, **Grain size 1** and **Grain color 0**. Lower strength to **0.50** or
-**0.11** for a lighter texture. Increase strength above **1.00** for more visible
-grain. Increase size only if you want larger grains.
+Choose a **Grain mode** under **Lens & grain**. Each mode retains its own
+settings. Set the active strength or power to **0** to disable grain.
 
-The strength control runs from **0** (off by default) to **50** in steps of
-**0.01**. Existing workflows keep their grain intensity. An older strength of
-**0.02** appears as **1.00**, and **0.20** appears as **10.00**. In API prompt
-JSON, `finish.grain` uses the original 0–1 scale.
+**Classic** is the default and starts off. It adds noise most strongly in
+midtones. **Grain strength** accepts the noise amplitude directly from 0 to 1.
+Enter **0.10** for an amplitude of 0.10 or **0.20** for twice that amplitude.
+The panel and API use the same value (`finish.grain`). Older workflows keep
+their stored intensity. For example, a saved amplitude of **0.02** now displays
+as **0.02**.
+
+Choose **Film** for finer grain with separate control over dark and bright
+areas. The starting values are useful for a light texture after RCAS.
+
+| Film setting | Starting value | Effect |
+| --- | ---: | --- |
+| Grain power | 0.10 | Overall intensity, shown directly on a 0–1 scale |
+| Grain scale | 0.50 | Smaller values give finer grain, larger values give coarser grain |
+| Grain saturation | 0.50 | 0 gives monochrome noise and 1 gives independent color noise |
+| Grain shadows | 0.60 | Raise for more grain in dark areas |
+| Grain highlights | 0.20 | Lower for less grain in bright areas |
+
+Film power and Classic strength use different noise distributions. Film
+changes the grain alone. Set sharpening and vignette separately.
 
 ## Smart sharpen
 
-Smart sharpen mixes two versions of the image: the original with a fixed **3×3
-sharpening filter**, and the original with bilateral noise reduction. It runs
-after scaling and grading, at the final output resolution.
+Enable **Smart sharpen** in Mode and choose a **Method**. Sharpening runs
+after scaling and grading, before Lens & grain. Switching methods retains each
+method’s settings. Only the visible controls apply.
+
+**RCAS** adjusts sharpening to local contrast using the center pixel and its
+four direct neighbors. Start at **RCAS strength 0.50** and compare at 100%
+zoom. Strength 0 bypasses this stage. RCAS uses only its strength control.
+
+| Method | Starting values | When to use it |
+| --- | --- | --- |
+| **Adaptive USM** | Strength 0.50, Radius 1, Threshold 0.05 | Bring out fine details while keeping smooth areas of a portrait soft. Raise Threshold for more protection. |
+| **High Pass** | Strength 0.50, Radius 1 | Increase local contrast across the whole image. Check smooth areas for extra noise. |
+| **Deconvolution** | Strength 0.50, Radius 1, Iterations 10 | Reduce mild blur with Richardson–Lucy deconvolution. Higher iteration counts take longer and can introduce halos. |
+
+For these three methods, **Radius** is the Gaussian standard deviation in
+pixels, from 0.5 to 5. Adaptive USM and High Pass emphasize broader features
+as Radius increases. Their **Strength** ranges from 0 to 3. Adaptive USM
+uses local contrast to vary the amount of sharpening. At **Threshold 0** it
+matches High Pass with the same strength and radius.
+
+For **Deconvolution**, set Radius to the estimated blur and choose 1–100
+iterations. **Strength** blends the original at 0 with the full result at 1.
+Setting Strength to 0 skips processing for all three methods.
+
+**Smart** is the default. It mixes a fixed **3×3 sharpening filter** with
+bilateral noise reduction.
 
 - **Amount** above 1 increases fine edge contrast. 1 is neutral, values between
   0 and 1 soften, and 0 skips sharpening. Increasing Amount strengthens the same

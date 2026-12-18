@@ -2,13 +2,13 @@
 import { element, button, SearchMenu } from './eclipse-panel-controls.js';
 import { TITLES } from './eclipse-adjustments-state.js';
 
-// Saved workflows and API prompts store grain as a noise amplitude. The panel
-// shows 1.0 at amplitude 0.02 and lets the user adjust it in hundredths.
-const GRAIN_DISPLAY_SCALE = 50;
-function displayNumber(value, scale) {
-    if (value == null) return '';
-    return scale === 1 ? value : Number((value * scale).toPrecision(15));
-}
+const SHARPEN_NOTES = {
+    smart: 'Amount above 1 sharpens fine detail. Blend 0 gives noise reduction alone and 1 gives sharpening alone. Noise radius controls smoothing. Compare at 100% zoom.',
+    rcas: 'RCAS adapts to local contrast. Start at 0.50 and compare at 100% zoom. Strength 0 bypasses sharpening.',
+    adaptive_usm: 'Adaptive unsharp masking favors textured areas. Raise Threshold to protect smooth areas. Set it to 0 for the same effect as High Pass.',
+    high_pass: 'High Pass adds detail across the whole image. Increase Radius for broader edges. Check for halos at 100% zoom.',
+    deconvolution: 'Richardson–Lucy deconvolution estimates a sharper image. Start at radius 1 and 10 iterations. More iterations take longer and can amplify noise.',
+};
 
 export class AdjustmentsForm {
     constructor(controller) { this.controller = controller; this.menu = new SearchMenu(); }
@@ -111,12 +111,25 @@ export class AdjustmentsForm {
         } else if (key === 'grade') {
             this.field(parent, key, 'lut'); this.numbers(parent, key, ['strength', 'solarize']);
             this.note(parent, 'Solarize is applied before the LUT. 0 disables solarize.');
+        } else if (key === 'sharpen') {
+            this.field(parent, key, 'method');
+            const names = values.method === 'smart' ? ['amount', 'blend', 'noise_radius', 'preserve_edges']
+                : Object.keys(this.state.spec.groups.sharpen).filter(name => name.startsWith(`${values.method}_`));
+            if (names.length === 1) this.field(parent, key, names[0]);
+            else this.numbers(parent, key, names);
+            this.note(parent, SHARPEN_NOTES[values.method]);
         } else if (key === 'finish') {
             this.numbers(parent, key, ['vignette', 'aberration']);
             this.numbers(parent, key, ['center_x', 'center_y']);
-            const grid = element('div', 'en-panel-grid en-panel-numbers'); parent.append(grid);
-            for (const name of ['grain', 'grain_size', 'grain_color']) this.field(grid, key, name);
-            this.note(parent, 'For fine monochrome grain, start with strength 1.0, size 1 and color 0. Strength 0 turns grain off. The grain pattern changes on each run and preserves alpha.');
+            this.field(parent, key, 'grain_mode');
+            if (values.grain_mode === 'film') {
+                this.numbers(parent, key, ['film_power', 'film_scale', 'film_color', 'film_shadows', 'film_highlights']);
+                this.note(parent, 'Film uses a 0–1 scale for power. Start at 0.10 and adjust shadows and highlights independently. Power 0 turns grain off.');
+            } else {
+                const grid = element('div', 'en-panel-grid en-panel-numbers'); parent.append(grid);
+                for (const name of ['grain', 'grain_size', 'grain_color']) this.field(grid, key, name);
+                this.note(parent, 'Enter Classic strength directly from 0 to 1. Use 0.10 for an amplitude of 0.10. Set it to 0 to turn grain off.');
+            }
         } else {
             this.numbers(parent, key, Object.keys(this.state.spec.groups[key]));
             if (key === 'color') this.note(parent, 'Brightness → multiplicative contrast → saturation → temperature/tint → hue.');
@@ -130,7 +143,6 @@ export class AdjustmentsForm {
                 control.setAttribute('aria-description', control.title); parent.append(control);
                 this.note(parent, 'Sharpness 1 is neutral. Detail filter adds an extra enhancement pass. The Mode switch bypasses and hides this entire section, retaining its settings.');
             }
-            if (key === 'sharpen') this.note(parent, 'Amount above 1 sharpens fine detail. Blend: 0 = noise reduction only, 1 = sharpening only. Noise radius does not widen sharpening. Compare at 100% zoom.');
         }
     }
     field(parent, group, key, disabled = false, value = this.config[group][key]) {
@@ -149,12 +161,11 @@ export class AdjustmentsForm {
             control.dataset.field = path; control.disabled = disabled; return;
         }
         const label = element('label', 'en-panel-field'), input = element('input');
-        const scale = path === 'finish.grain' ? GRAIN_DISPLAY_SCALE : 1;
-        input.type = 'number'; input.required = true; input.value = displayNumber(value, scale); input.dataset.field = path; input.disabled = disabled;
+        input.type = 'number'; input.required = true; input.value = value ?? ''; input.dataset.field = path; input.disabled = disabled;
         label.title = input.title = field.tooltip ?? field.label;
         input.setAttribute('aria-description', input.title);
-        input.min = field.min * scale; input.max = field.max * scale; input.step = field.step;
-        input.oninput = () => this.edit(state => { state.config[group][key] = input.value === '' ? null : Number(input.value) / scale; }, false);
+        input.min = field.min; input.max = field.max; input.step = field.step;
+        input.oninput = () => this.edit(state => { state.config[group][key] = input.value === '' ? null : Number(input.value); }, false);
         label.append(element('span', '', field.label), input); parent.append(label);
     }
     summary(key) {
@@ -162,9 +173,18 @@ export class AdjustmentsForm {
         if (key === 'soften') return `${value.method} · ${value.strength}`;
         if (key === 'scale') return this.connected('upscale_by') ? 'upscale_by input' : value.target === 'native' ? 'Native size' : value.target === 'factor' ? `${value.factor}× · ${value.resampling}` : `${value.width} × ${value.height}`;
         if (key === 'color_match') return `${value.method} · ${value.strength}`;
-        if (key === 'sharpen') return `${value.amount} · blend ${value.blend}`;
+        if (key === 'sharpen') {
+            if (value.method === 'smart') return `${value.amount} · blend ${value.blend}`;
+            const method = this.state.spec.groups.sharpen.method.choices[value.method];
+            return `${method} ${value[`${value.method}_strength`]}`;
+        }
         if (key === 'grade') return [value.lut && value.strength > 0 ? value.lut : '', value.solarize ? `Solarize ${value.solarize}` : ''].filter(Boolean).join(' · ') || 'Off';
-        if (key === 'finish') return [value.vignette ? `Vignette ${value.vignette}` : '', value.aberration ? `CA ${value.aberration}` : '', value.grain ? `Grain ${displayNumber(value.grain, GRAIN_DISPLAY_SCALE)}` : ''].filter(Boolean).join(' · ') || 'Off';
+        if (key === 'finish') {
+            const film = value.grain_mode === 'film';
+            const power = film ? value.film_power : value.grain;
+            return [value.vignette ? `Vignette ${value.vignette}` : '', value.aberration ? `CA ${value.aberration}` : '',
+                power ? `${film ? 'Film' : 'Grain'} ${power}` : ''].filter(Boolean).join(' · ') || 'Off';
+        }
         const changed = Object.entries(value).filter(([name, current]) => current !== this.state.spec.groups[key][name].default).length;
         return key === 'detail' && this.config.processing.detail_enhance ? `${changed + 1} active` : changed ? `${changed} adjusted` : 'Neutral';
     }

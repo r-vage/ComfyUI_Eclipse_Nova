@@ -220,7 +220,12 @@ def validate_configuration(raw, profile):
         validate_integrated(values)
     seed = config.get("seed")
     if "seed" in config:
-        if not isinstance(seed, dict) or set(seed) != {"value", "policy"}:
+        seed_keys = {"value", "policy"}
+        if profile == "advanced" and isinstance(seed, dict) and "source" in seed:
+            if seed["source"] not in ("local", "pipe"):
+                raise ValueError("Base seed source must be local or pipe.")
+            seed_keys.add("source")
+        if not isinstance(seed, dict) or set(seed) != seed_keys:
             raise ValueError("Seed requires a decimal value and queue policy.")
         value = seed["value"]
         if not isinstance(value, str) or not re.fullmatch(r"0|[1-9][0-9]{0,19}", value) or int(value) > MAX_SEED:

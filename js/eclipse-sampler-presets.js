@@ -122,7 +122,7 @@ export class SamplerPresets {
         overwrite.onchange = render;
         search.oninput = () => { limit = 100; confirming = null; render(); };
         content.append(heading, note);
-        if (controller.state.config.parameters.allow_overwrite) content.append(element('div', 'en-panel-note', 'Use pipe settings is on. The pipe seed and explicit IO inputs take priority. Two-stage ignores Smart Model Loader sampler defaults.'));
+        if (controller.state.config.parameters.allow_overwrite) content.append(element('div', 'en-panel-note', 'Use pipe settings is on. Explicit IO settings take priority. Two-stage ignores Smart Model Loader sampler defaults. Local seed controls the base seed separately.'));
         content.append(saveRow, overwriteLabel, searchRow, count, results, status); dialog.append(content);
         dialog.oncancel = event => { event.preventDefault(); this.close(); };
         dialog.onpointerdown = event => event.stopPropagation(); dialog.onkeydown = event => event.stopPropagation();

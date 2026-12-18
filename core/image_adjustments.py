@@ -15,6 +15,7 @@ from . import image_adjustment_effects as effects
 from .cache_artifacts import record_artifacts
 from .image_adjustments_configuration import (
     EXTERNAL_FACTOR,
+    grain_strength,
     group_defaults,
     selected_path,
     validate_configuration,
@@ -29,7 +30,7 @@ from .image_helpers import (
     was_input_batch,
 )
 from .image_resampling import check_resize_memory, resize_image
-from .image_soften import _pad, soften
+from .image_soften import _gaussian_blur, _pad, soften
 from .resolution_sizing import require_number
 
 TIMELINE_TYPE = "ECLIPSE_FRAME_TIMELINE"
@@ -114,7 +115,76 @@ def color_and_detail(rgb, color, detail, detail_enhance):
     return pil2tensor(pil)
 
 
+def rcas_sharpen(rgb, strength):
+    """Contrast-adaptive sharpening on a five-pixel cross, with a shared RGB gain."""
+    if strength == 0:
+        return rgb
+    _, height, width, _ = rgb.shape
+    padded = _pad(rgb.movedim(-1, 1), (1, 1, 1, 1)).movedim(1, -1)
+    result = torch.empty_like(rgb)
+    # Bound temporary tensors for large upscales. Each strip shares its real
+    # neighbors with the next, including across strip boundaries.
+    rows = max(1, 524288 // width)
+    for y in range(0, height, rows):
+        model_management.throw_exception_if_processing_interrupted()
+        strip = padded[:, y:y + rows + 2]
+        center = rgb[:, y:y + rows]
+        vertical = strip[:, :-2, 1:-1], strip[:, 2:, 1:-1]
+        horizontal = strip[:, 1:-1, 2:], strip[:, 1:-1, :-2]
+        low = torch.minimum(center, torch.minimum(torch.minimum(*vertical), torch.minimum(*horizontal)))
+        high = torch.maximum(center, torch.maximum(torch.maximum(*vertical), torch.maximum(*horizontal)))
+        # Limit the contribution by the available headroom at both ends.
+        contrast = torch.minimum(low / (4 * high + 1e-6), (1 - high) / (4 * (1 - low) + 1e-6))
+        gain = (contrast.amax(dim=-1, keepdim=True) * strength).clamp(0, 3 / 16)
+        neighbors = sum(vertical + horizontal)
+        filtered = (center - gain * neighbors) * (1 - 4 * gain).reciprocal()
+        result[:, y:y + rows] = filtered.clamp_(0, 1)
+    return result
+
+
+def _gaussian_sharpen(rgb, settings):
+    method = settings["method"]
+    strength = settings[f"{method}_strength"]
+    if strength == 0:
+        return rgb
+    radius = settings[f"{method}_radius"]
+    original = rgb.movedim(-1, 1)
+
+    def blur(pixels, sigma=radius):
+        model_management.throw_exception_if_processing_interrupted()
+        return _gaussian_blur(pixels, sigma, truncate=3)
+
+    if method == "deconvolution":
+        # Richardson–Lucy with a symmetric Gaussian point spread function.
+        # Reuse the projected image for the ratio to limit peak memory.
+        estimate = original.clone()
+        for _ in range(int(settings["deconvolution_iterations"])):
+            ratio = blur(estimate)
+            torch.div(original, ratio.add_(1e-6), out=ratio)
+            estimate.mul_(blur(ratio))
+        result = torch.lerp(original, estimate, strength)
+    else:
+        detail = original - blur(original)
+        threshold = settings["adaptive_usm_threshold"] if method == "adaptive_usm" else 0
+        if threshold:
+            # Scale by the local RGB standard deviation. Flat areas get less
+            # sharpening and textured areas reach full strength at the threshold.
+            mean = blur(original, radius * 1.5)
+            variance = blur(original.square(), radius * 1.5)
+            variance.sub_(mean.square()).clamp_min_(0)
+            weight = variance.mean(dim=1, keepdim=True).sqrt_().div_(threshold).clamp_max_(1)
+            result = torch.addcmul(original, detail, weight, value=strength)
+        else:
+            result = original + detail * strength
+    return result.clamp_(0, 1).movedim(1, -1)
+
+
 def smart_sharpen(rgb, settings):
+    if settings["method"] == "rcas":
+        return rcas_sharpen(rgb, settings["rcas_strength"])
+    if settings["method"] != "smart":
+        return _gaussian_sharpen(rgb, settings)
+
     import cv2
     import kornia
 
@@ -186,7 +256,10 @@ def _adjusted_frames(frames, count, sizes, config, image_ref, external, limit):
             finish = config["finish"]
             rgb = effects.apply_vignette(rgb, finish["vignette"], finish["center_x"], finish["center_y"])
             rgb = effects.apply_chromatic_aberration(rgb, finish["aberration"])
-            rgb = effects.apply_film_grain(rgb, finish["grain"], finish["grain_size"], finish["grain_color"])
+            if finish["grain_mode"] == "film":
+                rgb = effects.apply_film_texture(rgb, finish)
+            else:
+                rgb = effects.apply_film_grain(rgb, finish["grain"], finish["grain_size"], finish["grain_color"])
         return frame_index, rgb, alpha
 
     def prepare(index, frame):
@@ -244,11 +317,13 @@ def _adjusted_frames(frames, count, sizes, config, image_ref, external, limit):
 
 def _neutral(config):
     match, grade, finish = config["color_match"], config["grade"], config["finish"]
-    return (not any(config[key] for key in ("soften", "scale", "sharpen"))
+    sharpen = config["sharpen"]
+    sharpening = sharpen and (sharpen["method"] == "smart" or sharpen[f"{sharpen['method']}_strength"])
+    return (not (config["soften"] or config["scale"] or sharpening)
             and not (match and match["strength"]) and not config["processing"]["detail_enhance"]
             and all(config[key] == group_defaults(key) for key in ("color", "detail"))
             and not grade["solarize"] and not (grade["lut"] and grade["strength"])
-            and not any(finish[key] for key in ("vignette", "aberration", "grain")))
+            and not (finish["vignette"] or finish["aberration"] or grain_strength(finish)))
 
 
 def _adjust_media(media, config, image_ref, external, limit):
