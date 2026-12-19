@@ -2,6 +2,17 @@
 
 ## 2026-12-19
 
+### Version: 1.2.10
+
+- **Feat**
+  - Load Files From Folder reads clips when you select input/videos or one of its subfolders. Other folder scans keep their image order. Old input filenames still find clips moved into videos.
+  - Range and Step can load every Nth frame or the first frame of each detected shot. Max frames limits output per run. Skipped frames never become image or mask tensors.
+- **Fix**
+  - Load Files From Folder uses PyAV for WebM so AV1 clips work when OpenCV cannot decode them.
+- **Changed files**
+  - core/image_loader_configuration.py, core/image_loading.py, py/RvImage_LoadFiles.py
+  - js/eclipse-image-loader-state.js, js/eclipse-load-files-form.js, pyproject.toml, requirements.txt
+
 ### Version: 1.2.9
 
 - **Feat**

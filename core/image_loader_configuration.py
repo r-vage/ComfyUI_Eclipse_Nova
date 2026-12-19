@@ -13,6 +13,7 @@ IMAGE_WIDGET = "ECLIPSE_NOVA_LOAD_IMAGE"
 FILES_WIDGET = "ECLIPSE_NOVA_LOAD_FILES"
 CHOICES = {
     "mode": {"single": "Single", "range": "Range", "step": "Step"},
+    "sampling": {"interval": "Every Nth", "scenes": "Scene starts"},
     "advance": {"fixed": "Fixed", "next": "Next", "previous": "Previous", "random": "Random", "shuffle": "Shuffle"},
     "step_advance": {"fixed": "Fixed", "next": "Increment", "previous": "Decrement", "random": "Random"},
     "sort_by": {"name": "Name", "date_modified": "Modified date", "date_created": "Created / changed date", "size": "File size"},
@@ -20,6 +21,16 @@ CHOICES = {
     "resize_policy": {"first": "Match first", "largest": "Match largest", "smallest": "Match smallest", "strict": "Require same size", "custom": "Custom"},
 }
 INDEX = number("Index", 0, -2147483647, 2147483647)
+SAMPLING = {
+    "every_nth": number("Select every Nth", 1, 1, 2147483647),
+    "max_frames": number("Max frames", 0, 0, 2147483647),
+    "threshold": number("Cut threshold", 2.5, 0.1, 100, 0.1),
+    "min_scene_frames": number("Min scene frames", 1, 1, 10000),
+}
+
+
+def _default_sampling():
+    return {"method": "interval", **{key: spec["default"] for key, spec in SAMPLING.items()}}
 
 
 def default_image():
@@ -29,6 +40,7 @@ def default_image():
 
 def default_files():
     return {"version": 1, "paths": "", "mode": "single", "recursive": False,
+            "sampling": _default_sampling(),
             "metadata": False, "stop_at_end": True, "revision": 0,
             "sort": {"by": "name", "order": "ascending"},
             "single": {"index": 0, "advance": "fixed"}, "range": {"start": 0, "end": -1},
@@ -37,6 +49,7 @@ def default_files():
 
 def editor_spec(kind):
     return copy.deepcopy({"kind": kind, "choices": CHOICES, "index": INDEX,
+                          "sampling": SAMPLING, "sampling_default": _default_sampling(),
                           "resize": resize_spec(), "resize_default": {"policy": "first", "settings": default_resize()}})
 
 
@@ -71,6 +84,7 @@ def validate_image(raw):
 
 def validate_files(raw):
     config = _parse(raw)
+    config.setdefault("sampling", _default_sampling())
     require_fields(config, default_files())
     if not isinstance(config["paths"], str) or len(config["paths"]) > 32768 or "\x00" in config["paths"]:
         raise ValueError("Paths must be text of at most 32 KB.")
@@ -79,6 +93,13 @@ def validate_files(raw):
             raise ValueError(f"{key} must be enabled or disabled.")
     require_number(config["revision"], number("Revision", 0, 0, 2**53 - 1))
     require_choice(config["mode"], CHOICES["mode"], "Selection")
+    sampling = config["sampling"]
+    require_fields(sampling, ("method", *SAMPLING), name="Frame sampling")
+    require_choice(sampling["method"], CHOICES["sampling"], "Frame sampling")
+    for key, spec in SAMPLING.items():
+        value = require_number(sampling[key], spec)
+        if spec["step"] == 1:
+            sampling[key] = int(value)
     require_fields(config["sort"], ("by", "order"), name="Sorting")
     require_choice(config["sort"]["by"], CHOICES["sort_by"], "Sort by")
     require_choice(config["sort"]["order"], CHOICES["sort_order"], "Sort order")

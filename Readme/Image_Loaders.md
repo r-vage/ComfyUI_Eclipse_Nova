@@ -78,15 +78,25 @@ other pipe fields downstream.
 
 ![Load Files From Folder in Step mode with selection and sorting sections](assets/nova-folder-loader.png)
 
-Enter one folder, image or video path per line. Absolute paths and paths relative
-to ComfyUI's input directory are supported. Paths are processed in line order;
-Sorting applies within each folder. Subfolders enables recursive image discovery.
-Add videos as explicit paths; folder scans discover images only.
+Enter one folder, image or video path per line. Use absolute paths or paths
+relative to ComfyUI's input directory. The loader processes lines in order.
+Sorting applies within each folder.
+
+Enter `videos` or `input/videos` to scan the video folder for frames and images. Select
+`videos/trip` for one collection or switch on **Subfolders** to include nested
+folders. Other folder scans, including a recursive scan of the input root,
+keep their image-only order. You can still enter an individual video path
+anywhere. If a clip moved from the input root to `videos`, its old filename
+still works when the original is missing. **Refresh source** picks up new files.
+
+The loader uses PyAV for WebM, including AV1 clips. It reads through each new
+WebM once to count frames and caches that count. Large clips can make the first
+scan slower.
 
 | Selection | Behavior |
 | --- | --- |
 | Single | One frame at Index. After run supports Fixed, Next, Previous, Random and Shuffle. |
-| Range | Every frame from Start through End, inclusive. Negative positions count from the end; −1 is the last frame. |
+| Range | Sample from Start through End, inclusive. Negative positions count from the end. Use −1 for the last frame. |
 | Step | The same range shifted by its length times Batch index. After run supports Fixed, Increment, Decrement and Random. |
 
 For example, Start 0, End 7 and Batch index 2 select frames 16–23. A final
@@ -97,6 +107,29 @@ Single and Step advance when the node executes. Index and Batch index are the
 starting positions, and the last selected frame or range appears in Selection. Saving,
 cloning or serializing a workflow does not advance the loader. Changing selection
 settings or refreshing the source restarts iteration at the configured position.
+
+### Choose frames for Image Selector
+
+Connect **images** directly to Image Selector. For a long video, choose **Range**,
+set **Start** to 0 and **End** to −1, then choose **Frame sampling**.
+
+- **Every Nth** starts at the first frame in the range and counts across files.
+  Set **Select every Nth** to 30 for frames 0, 30, 60 and so on. The panel
+  estimates the number of images before you run. The default of 1 keeps every frame.
+- **Scene starts** keeps the first in-range frame of each file and the first frame
+  after each detected hard cut in a video. It uses PySceneDetect on small
+  previews. Lower **Cut threshold** from 2.5 to catch weaker cuts. Increase
+  **Min scene frames** to suppress cuts close together. Fades and short shots
+  can be missed, and sudden motion can trigger a cut.
+
+**Max frames** limits the number of returned images per run. Start with 24 for
+a large video and adjust for your available RAM. Zero leaves the count unlimited.
+Only selected frames become image and mask tensors. Video decoding still visits
+intermediate frames. The **pipe** retains each original zero-based
+`source_frame` and cumulative `current_index`.
+
+In **Step**, sampling starts again at the beginning of each batch. The next batch
+advances by the original range length even if you set a smaller output limit.
 
 | Optional input | Behavior |
 | --- | --- |

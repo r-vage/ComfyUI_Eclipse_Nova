@@ -17,7 +17,9 @@ export class LoadFilesForm {
         try {
             const data = await postJSON('/eclipse-nova/load_files/catalog', { configuration: this.state.value(), refresh });
             if (this.dead || request !== this.request || key !== this.sourceKey()) return;
-            this.total = data.total; this.status = `${data.total} frames · ${data.files} files`; this.syncSummaries();
+            this.total = data.total;
+            this.status = `${data.total} frame${data.total === 1 ? '' : 's'} · ${data.files} file${data.files === 1 ? '' : 's'}`;
+            this.syncSummaries();
         } catch (error) { if (!this.dead && request === this.request) { this.total = null; this.status = error.message; this.syncSummaries(); } }
     }
     render() {
@@ -66,11 +68,12 @@ export class LoadFilesForm {
         parent.append(section);
     }
     grid(parent) { const row = element('div', 'en-panel-grid'); parent.append(row); return row; }
-    number(parent, group, key, title) {
+    number(parent, group, key, title, hint = title) {
         const label = element('label', 'en-panel-field'), input = element('input'); input.type = 'number'; input.required = true;
         input.value = this.config[group][key] ?? ''; input.dataset.field = `${group}.${key}`;
-        for (const name of ['min', 'max', 'step']) input[name] = this.state.spec.index[name];
-        input.title = title;
+        const spec = group === 'sampling' ? this.state.spec.sampling[key] : this.state.spec.index;
+        for (const name of ['min', 'max', 'step']) input[name] = spec[name];
+        input.title = hint;
         input.oninput = () => this.edit(state => { state.config[group][key] = input.value === '' ? null : Number(input.value); }, false);
         label.append(element('span', '', title), input); parent.append(label);
     }
@@ -78,6 +81,34 @@ export class LoadFilesForm {
         return this.menu.field(parent, title, choices[this.config[group][key]], Object.values(choices), label => {
             this.edit(state => { state.config[group][key] = Object.keys(choices).find(key => choices[key] === label); });
         });
+    }
+    sampling(parent) {
+        const fields = this.state.spec.sampling;
+        const row = this.grid(parent);
+        this.choice(row, 'sampling', 'method', 'Frame sampling', this.state.spec.choices.sampling);
+        this.number(row, 'sampling', 'max_frames', fields.max_frames.label, 'Maximum images to return per run. Set 0 for no limit.');
+        const controls = this.grid(parent);
+        if (this.config.sampling.method === 'scenes') {
+            this.number(controls, 'sampling', 'threshold', fields.threshold.label, 'Lower values detect weaker cuts.');
+            this.number(controls, 'sampling', 'min_scene_frames', fields.min_scene_frames.label, 'Minimum distance between cuts in original frames.');
+            parent.append(element('div', 'en-panel-note', 'Keep the first frame of each file in range and each detected hard cut. Max frames 0 means no limit.'));
+        } else {
+            this.number(controls, 'sampling', 'every_nth', fields.every_nth.label, 'Start at the first frame in range. Set 1 for every frame or 30 for every 30th frame.');
+            this.estimate = element('div', 'en-panel-note');
+            controls.append(this.estimate);
+            parent.append(element('div', 'en-panel-note', '1 keeps every frame. Max frames 0 means no limit.'));
+        }
+    }
+    estimateText() {
+        const { every_nth: interval, max_frames: limit } = this.config.sampling;
+        const { start, end } = this.config.range;
+        if (!this.total || this.sourceKey() !== this.catalogKey || ![start, end, interval, limit].every(Number.isInteger)
+            || interval < 1 || limit < 0) return '';
+        const first = Math.max(0, start < 0 ? this.total + start : start);
+        const last = Math.min(this.total - 1, end < 0 ? this.total + end : end);
+        const count = Math.max(0, Math.ceil((last - first + 1) / interval));
+        const kept = limit ? Math.min(count, limit) : count;
+        return `${this.config.mode === 'step' ? 'Up to ' : ''}${kept} frame${kept === 1 ? '' : 's'} per run`;
     }
     body(parent, key) {
         const choices = this.state.spec.choices;
@@ -96,11 +127,12 @@ export class LoadFilesForm {
                     this.choice(step, 'step', 'advance', 'After run', choices.step_advance);
                     parent.append(element('div', 'en-panel-note', 'Start 0, end 7, batch index 2 selects frames 16–23.'));
                 }
+                this.sampling(parent);
             }
             this.resultElement = element('div', 'en-panel-note', this.resultText()); parent.append(this.resultElement);
         } else if (key === 'sorting') {
             const row = this.grid(parent); this.choice(row, 'sort', 'by', 'Sort by', choices.sort_by); this.choice(row, 'sort', 'order', 'Order', choices.sort_order);
-            parent.append(element('div', 'en-panel-note', 'Sort within each folder; keep path-line order. Folders discover images; add videos as explicit paths.'));
+            parent.append(element('div', 'en-panel-note', 'Enter videos to scan input/videos for clips. Other folders list images only. You can also enter individual video paths.'));
         } else if (key === 'resize') {
             this.choice(parent, 'resize', 'policy', 'Size policy', choices.resize_policy);
             const connected = ['width', 'height'].filter(name => this.connected(name));
@@ -142,7 +174,8 @@ export class LoadFilesForm {
     resultText() {
         if (!this.info) return '';
         if (this.info.stopped) return 'End reached — downstream execution blocked.';
-        const { start, end, total } = this.info;
+        const { start, end, total, selected_count: count } = this.info;
+        if (count != null && count < end - start + 1) return `Loaded ${count} from ${start}–${end} of ${total} frames`;
         const selection = start === end ? start : `${start}–${end}`;
         return `Last selection: ${selection} of ${total} frames`;
     }
@@ -154,9 +187,10 @@ export class LoadFilesForm {
     executed(data) { this.info = data.eclipse_loader?.[0]; this.syncSummaries(); this.controller.measure(); }
     syncSummaries() {
         if (this.statusElement) this.statusElement.textContent = this.status;
+        if (this.estimate) this.estimate.textContent = this.estimateText();
         if (this.resultElement) this.resultElement.textContent = this.resultText();
         for (const el of this.controller.root.querySelectorAll('[data-section-summary]')) el.textContent = el.title = this.summary(el.dataset.sectionSummary);
     }
-    dispose() { this.menu.close(); this.resizeForm?.dispose(); this.resizeForm = null; }
+    dispose() { this.menu.close(); this.resizeForm?.dispose(); this.resizeForm = null; this.estimate = null; }
     destroy() { this.dead = true; this.request++; this.dispose(); }
 }

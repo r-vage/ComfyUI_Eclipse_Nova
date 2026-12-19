@@ -22,7 +22,7 @@ class RvImage_LoadFiles(io.ComfyNode):
         return io.Schema(
             node_id="Load Files From Folder [Eclipse Nova]", display_name="Load Files From Folder",
             category=CATEGORY.MAIN.value + CATEGORY.IMAGE_LOADERS.value,
-            description="Load image folders, individual images or explicit video paths. Single selects a frame; Range is inclusive; Step offsets that range by a batch index. Metadata, matching masks and optional resize share one editor. Iteration advances on execution only.",
+            description="Load images, video paths or clips from input/videos. Single selects one frame. Range and Step can keep every Nth frame or the first frame of each detected shot. Max frames limits loaded images per run. Step offsets the original inclusive range by a batch index.",
             inputs=[io.String.Input("configuration", socketless=True, default=json.dumps(default_files()),
                                     extra_dict={"widgetType": FILES_WIDGET, "editorSpec": editor_spec("files")}),
                     io.Int.Input("seed_input", optional=True, force_input=True, tooltip="Freeze Single advancement while this seed is unchanged. A changed seed advances once."),

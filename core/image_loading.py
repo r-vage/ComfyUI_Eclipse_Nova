@@ -6,11 +6,13 @@ import json
 import math
 import random
 import threading
-from collections import OrderedDict
+from collections import OrderedDict, deque
+from contextlib import closing
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+import av
 import cv2
 import folder_paths
 import torch
@@ -22,7 +24,7 @@ from .image_metadata import extract_image_metadata, selected_generation_metadata
 from .resolution_sizing import require_number
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tiff", ".tif", ".mpo"}
-VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".gifv"}
+VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".gifv", ".mpg", ".mpeg", ".ts"}
 _cursors = OrderedDict()
 _cursor_lock = threading.RLock()
 
@@ -88,11 +90,21 @@ def resolve_paths(text):
     if not lines:
         raise ValueError("Enter at least one image, video or folder path.")
     paths = []
+    root = Path(folder_paths.get_input_directory()).resolve()
     for line in lines:
-        path = Path(line).expanduser()
+        path = Path(line.replace("\\", "/")).expanduser()
         if not path.is_absolute():
-            path = Path(folder_paths.get_input_directory()) / path
+            relative = path
+            path = root / relative
+            # Accept a pasted input/videos/... path as well as videos/...
+            # without shadowing a real nested input directory.
+            if relative.parts[:2] == ("input", "videos") and not path.exists():
+                path = root.joinpath(*relative.parts[1:])
         path = path.resolve()
+        if not path.exists() and path.parent == root and path.suffix.lower() in VIDEO_EXTENSIONS:
+            moved = (root / "videos" / path.name).resolve()
+            if moved.is_relative_to(root) and moved.is_file():
+                path = moved
         if not path.exists():
             raise ValueError(f"Source path does not exist: {line}")
         paths.append(path)
@@ -107,7 +119,11 @@ def _directory_files(path, config, refresh):
     if cached is not None:
         return [Path(name) for name in cached]
     iterator = path.rglob("*") if config["recursive"] else path.iterdir()
-    files = [file for file in iterator if file.is_file() and file.suffix.lower() in IMAGE_EXTENSIONS]
+    # Only an explicitly selected video folder opts into decoding clips. A
+    # recursive scan of input itself must keep its original image indices.
+    video_root = Path(folder_paths.get_input_directory()).resolve() / "videos"
+    extensions = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS if path.is_relative_to(video_root) else IMAGE_EXTENSIONS
+    files = [file for file in iterator if file.is_file() and file.suffix.lower() in extensions]
     sort = config["sort"]["by"]
     def key_for(file):
         name = (str(file).casefold(), str(file))
@@ -125,9 +141,31 @@ def _interruption_check():
     throw_exception_if_processing_interrupted()
 
 
+def _webm_frames(path, start=0, end=None):
+    # OpenCV can report a plausible frame count for AV1 even without a decoder.
+    # WebM often has no frame index, so count and select in presentation order.
+    with av.open(str(path)) as container:
+        if not container.streams.video:
+            raise ValueError(f"No video stream in {path}")
+        for index, frame in enumerate(container.decode(video=0)):
+            _interruption_check()
+            if index >= start:
+                yield index, frame
+            if index == end:
+                return
+        if end is not None:
+            raise ValueError(f"Cannot decode frame {end} of {path}")
+
+
 @lru_cache(maxsize=512)
 def _frame_count(path, size, modified):
-    if Path(path).suffix.lower() not in VIDEO_EXTENSIONS:
+    suffix = Path(path).suffix.lower()
+    if suffix == ".webm":
+        count = sum(1 for _ in _webm_frames(path))
+        if not count:
+            raise ValueError(f"Video contains no readable frames: {path}")
+        return count
+    if suffix not in VIDEO_EXTENSIONS:
         try:
             with Image.open(path) as image:
                 return 1 if image.format == "MPO" else getattr(image, "n_frames", 1)
@@ -185,28 +223,68 @@ def catalog(config, refresh=False):
     return sources, total, len(roots)
 
 
-def _read_frames(source, start, end, metadata):
-    if source.path.suffix.lower() in VIDEO_EXTENSIONS:
-        capture = cv2.VideoCapture(str(source.path))
-        try:
-            if not capture.set(cv2.CAP_PROP_POS_FRAMES, start):
-                for _ in range(start):
-                    _interruption_check()
-                    if not capture.grab():
-                        raise ValueError(f"Cannot seek to frame {start} of {source.path}")
-            for index in range(start, end + 1):
+def _video_frames(path, start, end, stride):
+    # Keep skipped frames in the decoder. Only retrieve the requested BGR pixels.
+    if path.suffix.lower() == ".webm":
+        with closing(_webm_frames(path, start, end)) as frames:
+            for index, frame in frames:
+                if (index - start) % stride == 0:
+                    yield index, frame.to_ndarray(format="bgr24")
+        return
+    capture = cv2.VideoCapture(str(path))
+    try:
+        if not capture.set(cv2.CAP_PROP_POS_FRAMES, start):
+            for _ in range(start):
                 _interruption_check()
-                ok, frame = capture.read()
-                if not ok:
-                    raise ValueError(f"Cannot decode frame {index} of {source.path}")
+                if not capture.grab():
+                    raise ValueError(f"Cannot seek to frame {start} of {path}")
+        for index in range(start, end + 1):
+            _interruption_check()
+            if (index - start) % stride:
+                if not capture.grab():
+                    raise ValueError(f"Cannot skip frame {index} of {path}")
+                continue
+            ok, frame = capture.read()
+            if not ok:
+                raise ValueError(f"Cannot decode frame {index} of {path}")
+            yield index, frame
+    finally:
+        capture.release()
+
+
+def _scene_starts(frames, settings):
+    from scenedetect import FrameTimecode
+    from scenedetect.detectors import AdaptiveDetector
+
+    detector = AdaptiveDetector(adaptive_threshold=settings["threshold"], window_width=4,
+                                min_content_val=15.0, min_scene_len=settings["min_scene_frames"])
+    # AdaptiveDetector reports a cut after looking ahead. Retain just that
+    # window of uint8 frames so the returned image is the cut, not the report.
+    pending = deque(maxlen=detector.event_buffer_length + 1)
+    for index, frame in frames:
+        if not pending:
+            yield index, frame
+        pending.append((index, frame))
+        height, width = frame.shape[:2]
+        scale = min(1.0, 128 / max(width, height))
+        thumb = cv2.resize(frame, (max(1, round(width * scale)), max(1, round(height * scale))),
+                           interpolation=cv2.INTER_AREA)
+        # All comparisons and cut positions are in original frame units.
+        for cut in detector.process_frame(FrameTimecode(index, fps=1.0), thumb):
+            yield pending[cut.frame_num - pending[0][0]]
+
+
+def _read_frames(source, start, end, metadata, stride=1, scenes=None):
+    if source.path.suffix.lower() in VIDEO_EXTENSIONS:
+        with closing(_video_frames(source.path, start, end, stride)) as frames:
+            selected = _scene_starts(frames, scenes) if scenes else frames
+            for index, frame in selected:
                 image = pil2tensor(Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
                 yield index, image, torch.zeros(image.shape[:3], dtype=torch.float32), {}
-        finally:
-            capture.release()
     else:
         with Image.open(source.path) as file:
             values = extract_image_metadata(file) if metadata else {}
-            for index in range(start, end + 1):
+            for index in range(start, start + 1 if scenes else end + 1, stride):
                 _interruption_check()
                 file.seek(index)
                 image, mask = _frame_tensors(file)
@@ -262,7 +340,7 @@ def _resize_selected(images, masks, resize, width=None, height=None):
 
 def _selection(config, total, key, seed):
     mode = config["mode"]
-    signature = json.dumps({name: config[name] for name in ("paths", "recursive", "sort", "mode", "single", "range", "step", "revision")}, sort_keys=True)
+    signature = json.dumps({name: config[name] for name in ("paths", "recursive", "sort", "mode", "single", "range", "step", "sampling", "revision")}, sort_keys=True)
     signature += f"/{total}"
     previous = _cursors.get(key)
     if not previous or previous["signature"] != signature:
@@ -322,13 +400,29 @@ def load_files(config, *, key, seed=None, width=None, height=None):
     info = {"total": total, "start": start, "end": end, "mode": config["mode"], "batch_index": cursor.get("batch"), "stopped": start < 0 or start >= total or end < start}
     if info["stopped"]:
         return None, info
+    sampling = config["sampling"] if config["mode"] != "single" else {}
+    scenes = sampling if sampling.get("method") == "scenes" else None
+    stride = 1 if scenes else sampling.get("every_nth", 1)
+    limit = sampling.get("max_frames", 0)
     images, masks, identities = [], [], []
     for source in sources:
-        if source.start > end or source.start + source.count <= start:
+        if source.start > end or (limit and len(images) >= limit):
+            break
+        # Anchor the interval to the requested range across file boundaries.
+        first = start - source.start
+        if first < 0:
+            first %= stride
+        last = min(source.count - 1, end - source.start)
+        if first > last:
             continue
-        for frame, image, mask, metadata in _read_frames(source, max(0, start - source.start), min(source.count - 1, end - source.start), config["metadata"]):
-            images.append(image); masks.append(mask)
-            identities.append((source, frame, metadata))
+        last -= (last - first) % stride
+        with closing(_read_frames(source, first, last, config["metadata"], stride, scenes)) as frames:
+            for frame, image, mask, metadata in frames:
+                images.append(image); masks.append(mask)
+                identities.append((source, frame, metadata))
+                if limit and len(images) >= limit:
+                    break
+    info["selected_count"] = len(images)
     images, masks = _resize_selected(images, masks, config["resize"], width, height)
     pipes, files = [], []
     for image, mask, (source, frame, metadata) in zip(images, masks, identities):

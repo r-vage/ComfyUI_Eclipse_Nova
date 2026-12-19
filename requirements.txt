@@ -2,6 +2,7 @@ torch
 numpy
 Pillow
 opencv-python
+scenedetect>=0.7.2,<0.8
 av>=18.1.1,<19; python_version >= "3.11"
 av>=17.1.0,<18; python_version < "3.11"
 spandrel>=0.4

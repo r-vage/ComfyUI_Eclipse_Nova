@@ -11,8 +11,9 @@ export class LoaderState {
         this.config = typeof raw === 'string' ? JSON.parse(raw) : clone(raw);
         this.spec = spec; this.editor = clone(editor);
         if (spec.kind === 'image' && this.config && !Object.hasOwn(this.config, 'metadata_fields')) this.config.metadata_fields = Object.fromEntries(Object.keys(METADATA_GROUPS).map(key => [key, true]));
+        if (spec.kind === 'files' && this.config && !Object.hasOwn(this.config, 'sampling')) this.config.sampling = clone(spec.sampling_default);
         const keys = spec.kind === 'image' ? ['version', 'source', 'files', 'metadata', 'metadata_fields']
-            : ['version', 'paths', 'mode', 'recursive', 'metadata', 'stop_at_end', 'revision', 'sort', 'single', 'range', 'step', 'resize'];
+            : ['version', 'paths', 'mode', 'recursive', 'metadata', 'stop_at_end', 'revision', 'sort', 'single', 'range', 'step', 'resize', 'sampling'];
         if (!this.config || this.config.version !== 1 || Object.keys(this.config).length !== keys.length
             || keys.some(key => !Object.hasOwn(this.config, key))) throw Error('Expected version 1 image loader configuration.');
         if (spec.kind === 'image') {
