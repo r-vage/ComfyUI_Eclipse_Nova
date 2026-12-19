@@ -13,6 +13,7 @@ from .detailer_execution import fixed_segs_scale_match
 from .detailer_matting import refine_masks
 from .detailer_models import sam2_masks, yolo_regions
 from .detailer_pipe import none_detection
+from .detailer_sam3 import sam3_masks
 from .seg_masks import MetadataWrapper, custom_mask_to_segs
 
 
@@ -167,7 +168,8 @@ def refine_regions(images, prepared, parameters, *, group_by_label=False):
     if not modify or not any(regions[1] for regions in prepared):
         return prepared
     if parameters['sam2_enabled']:
-        masks = sam2_masks(images, [[seg.bbox for seg in regions[1]] for regions in prepared], parameters, combine=False)
+        segment = sam3_masks if parameters.get('sam_family') == 'SAM3' else sam2_masks
+        masks = segment(images, [[seg.bbox for seg in regions[1]] for regions in prepared], parameters, combine=False)
     else:
         masks = [[combined_mask((regions[0], [seg]))[0].numpy() for seg in regions[1]] for regions in prepared]
     # One model load for the whole matting pass, retaining instance provenance.

@@ -2,6 +2,24 @@
 
 ## 2026-12-19
 
+### Version: 1.2.9
+
+- **Feat**
+  - Detailer (Advanced) adds a SAM2 or SAM3 selector with separate checkpoints and optional center-point guidance. Existing workflows keep their SAM2 settings and box guidance.
+  - Native SAM3 and SAM3.1 use the selected boxes from YOLO, BBOXES or SEGS. The detailer ignores detached mask fragments outside each box and reuses detections when you change SAM settings during review.
+- **Changed files**
+  - core/detailer_configuration.py
+  - core/detailer_models.py
+  - core/detailer_regions.py
+  - core/detailer_review.py
+  - core/detailer_sam3.py
+  - js/eclipse-detailer-form.js
+  - js/eclipse-detailer-review.js
+  - js/eclipse-sampler-form.js
+  - py/RvPipe_IO_Detailer.py
+  - py/RvSampler_DetailerIntegrated.py
+  - pyproject.toml
+
 ### Version: 1.2.8
 
 - **Fix**

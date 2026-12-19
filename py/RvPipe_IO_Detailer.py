@@ -23,7 +23,7 @@ class RvPipe_IO_Detailer(io.ComfyNode):
         tooltips = {
             'bboxes': 'SmartLLM Detection to Bboxes or compatible pixel boxes. One group per image. Non-None replaces inherited SEGS and bypasses internal YOLO; an empty group selects nothing.',
             'segs': 'External regions. Non-None takes priority over BBOXES and internal YOLO. Retains image ownership and ControlNet hooks.',
-            'detection': 'YOLO: class labels or all. External SEGS with conditioning or denoise lists: category names in list order, such as eye, mouth, breast. Use the same target string as Smart Detection; labels must match. SAM2 uses boxes, not this text.',
+            'detection': 'For YOLO, use class labels or all. For external SEGS with conditioning or denoise lists, use category names in list order, such as eye, mouth, breast. Match the labels from Smart Detection. SAM2 and SAM3 use the selected boxes automatically.',
             'clip': 'Optional. Encode positive and negative prompts upstream; the detailer uses the supplied conditioning unchanged.',
             'positive': 'One shared conditioning or a list from an upstream text encoder, in Detection category order. Keeps weighting, guidance and other metadata. Internal YOLO uses the first conditioning.',
             'negative': 'One shared negative conditioning, or a list matching the Detection categories (including zero-out results from the positive list). Internal YOLO uses the first conditioning.',

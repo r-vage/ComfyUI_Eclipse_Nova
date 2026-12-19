@@ -1,5 +1,6 @@
 # Local model discovery and isolated inference for the integrated SEGS detailer.
 import importlib
+import re
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from threading import RLock
@@ -9,22 +10,34 @@ import torch
 
 _LOCK = RLock()
 _FOLDERS = {'yolo': ('ultralytics/bbox', {'.pt'}), 'yolo_segm': ('ultralytics/segm', {'.pt'}),
-            'sam2': ('sam2', {'.pt', '.pth', '.safetensors'})}
+            'sam2': ('sam2', {'.pt', '.pth', '.safetensors'}), 'sam3': ('sam3', {'.safetensors'}),
+            'checkpoints': ('checkpoints', {'.safetensors'})}
+SAM3_DEFAULT = 'sam3/sam3-fp16.safetensors'
+_SAM3_NAME = re.compile(r'sam[-_ ]?3(?!d)', re.IGNORECASE)
+
+
+def _model_key(kind):
+    import folder_paths
+
+    # Reuse ComfyUI's existing checkpoint catalog rather than scanning it again.
+    if kind == 'checkpoints' and kind in folder_paths.folder_names_and_paths:
+        return kind
+    directory, extensions = _FOLDERS[kind]
+    key = 'eclipse_nova_detailer_' + kind
+    if key not in folder_paths.folder_names_and_paths:
+        roots = [str(Path(folder_paths.models_dir) / directory)]
+        source = {'yolo': 'ultralytics_bbox', 'yolo_segm': 'ultralytics_segm'}.get(kind, kind)
+        for root in folder_paths.folder_names_and_paths.get(source, ([], set()))[0]:
+            if root not in roots:
+                roots.append(root)
+        folder_paths.folder_names_and_paths[key] = (roots, extensions)
+    return key
 
 
 def model_files(kind):
     import folder_paths
 
-    directory, extensions = _FOLDERS[kind]
-    key = 'eclipse_nova_detailer_' + kind
-    if key not in folder_paths.folder_names_and_paths:
-        roots = [str(Path(folder_paths.models_dir) / directory)]
-        source = {'yolo': 'ultralytics_bbox', 'yolo_segm': 'ultralytics_segm', 'sam2': 'sam2'}[kind]
-        for root in folder_paths.folder_names_and_paths.get(source, ([], set()))[0]:
-            if root not in roots:
-                roots.append(root)
-        folder_paths.folder_names_and_paths[key] = (roots, extensions)
-    return sorted(folder_paths.get_filename_list(key), key=str.casefold)
+    return sorted(folder_paths.get_filename_list(_model_key(kind)), key=str.casefold)
 
 
 def model_path(kind, name):
@@ -35,8 +48,7 @@ def model_path(kind, name):
     relative = Path(name)
     if relative.is_absolute() or '..' in relative.parts or relative.suffix.lower() not in _FOLDERS[kind][1]:
         raise ValueError('Detailer model must be a supported file inside its model folder.')
-    model_files(kind)
-    key = 'eclipse_nova_detailer_' + kind
+    key = _model_key(kind)
     for directory in folder_paths.folder_names_and_paths[key][0]:
         root = Path(directory).resolve()
         candidate = (root / relative).resolve()
@@ -60,15 +72,50 @@ def yolo_path(name):
     return model_path('yolo' if folder == 'bbox' else 'yolo_segm', relative)
 
 
+def sam3_path(name: str) -> Path:
+    folder, _, relative = name.partition('/')
+    if (folder not in ('sam3', 'checkpoints') or ':' in relative
+            or any(part in ('', '.', '..') for part in relative.split('/'))
+            or (folder == 'checkpoints' and not _SAM3_NAME.match(Path(relative).name))):
+        raise ValueError('Choose a local SAM3 safetensors file from models/sam3 or models/checkpoints.')
+    path = model_path(folder, relative)
+    if path.suffix.lower() != '.safetensors':
+        raise ValueError('SAM3 requires a safetensors checkpoint.')
+    return path
+
+
+def sam3_files() -> list[str]:
+    import folder_paths
+
+    names = []
+    for folder in ('sam3', 'checkpoints'):
+        for entry in folder_paths.get_filename_list(_model_key(folder)):
+            relative = Path(entry).as_posix()
+            if folder == 'checkpoints' and not _SAM3_NAME.match(Path(relative).name):
+                continue
+            name = f'{folder}/{relative}'
+            try:
+                sam3_path(name)
+            except (OSError, RuntimeError, ValueError):
+                continue
+            names.append(name)
+    return sorted(names, key=lambda n: (n != SAM3_DEFAULT, n.casefold()))
+
+
 def model_fingerprint(parameters, *, detection=True, refinement=True):
     kinds = ['yolo'] if detection else []
     if refinement and parameters['sam2_enabled']:
-        kinds.append('sam2')
+        kinds.append('sam3' if parameters.get('sam_family') == 'SAM3' else 'sam2')
     signature = []
     for kind in kinds:
         name = parameters[kind + '_model']
         try:
-            path = yolo_path(name) if kind == 'yolo' else model_path(kind, name)
+            if kind == 'yolo':
+                path = yolo_path(name)
+            elif kind == 'sam3':
+                path = sam3_path(name)
+            else:
+                path = model_path(kind, name)
         except (ValueError, FileNotFoundError):
             signature.append((kind, name, 'unavailable'))
             continue
@@ -299,7 +346,12 @@ def sam2_masks(images, boxes, parameters, *, combine=True):
                     continue
                 pixels = (frame[0, ..., :3].detach().cpu().clamp(0, 1).numpy() * 255).astype(np.uint8)
                 predictor.set_image(pixels)
-                predicted, scores, _ = predictor.predict(box=np.asarray(frame_boxes, dtype=np.float32), multimask_output=True)
+                coords = np.asarray(frame_boxes, dtype=np.float32)
+                points = {}
+                if parameters.get('sam_guidance') == 'Box + center':
+                    points = {'point_coords': coords.reshape(-1, 2, 2).mean(axis=1, keepdims=True),
+                              'point_labels': np.ones((len(coords), 1), dtype=np.int32)}
+                predicted, scores, _ = predictor.predict(box=coords, multimask_output=True, **points)
                 if predicted.ndim == 3:
                     predicted, scores = predicted[None], scores[None]
                 selected = predicted[np.arange(len(predicted)), np.argmax(scores, axis=-1)]

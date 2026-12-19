@@ -25,7 +25,7 @@ from .seg_masks import MetadataWrapper
 _DETECTION_FIELDS = ('yolo_model', 'detection',
     'detection_device', 'threshold', 'nms_iou', 'bbox_dilation', 'crop_factor', 'drop_size',
     'selection', 'sort_by', 'descending', 'take_start', 'take_count', 'box_selection', 'box_indices')
-_REFINEMENT_FIELDS = ('sam2_enabled', 'sam2_model', 'refine_edges', 'detection_device', 'precision',
+_REFINEMENT_FIELDS = ('sam2_enabled', 'refine_edges', 'detection_device', 'precision',
     'detail_method', 'detail_erode', 'detail_dilate', 'black_point', 'white_point', 'max_megapixels',
     'mask_grow', 'mask_blur', 'invert_mask', 'combined', 'bbox_fill', 'contour_fill', 'crop_factor', 'drop_size')
 
@@ -162,8 +162,11 @@ class DetailerReview:
         self.detection_key = _digest(frames, source, external,
             {key: parameters[key] for key in _DETECTION_FIELDS},
             model_fingerprint(parameters, refinement=False) if source == 'YOLO' else ())
+        refinement = {key: parameters[key] for key in _REFINEMENT_FIELDS}
+        if parameters['sam2_enabled']:
+            refinement.update(sam_family=parameters['sam_family'], sam_guidance=parameters['sam_guidance'])
         self.keys = {'detection': self.detection_key, 'segmentation': _digest(self.detection_key,
-            {key: parameters[key] for key in _REFINEMENT_FIELDS}, group_by_label, model_fingerprint(parameters, detection=False))}
+            refinement, group_by_label, model_fingerprint(parameters, detection=False))}
         self.ui, self.entries = {}, []
 
     def stage(self, stage, produce):

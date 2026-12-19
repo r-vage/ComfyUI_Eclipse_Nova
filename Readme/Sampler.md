@@ -73,7 +73,7 @@ Enter `-2` to increment the last queued seed or `-3` to decrement it. Either sho
 
 ## Detailer (SEGS/pipe)
 
-The new [Advanced Detailer](Integrated_Detailer.md) uses image/pipe sockets with IO Detailer or IO KSampler. It accepts external detections or internal YOLO, automatically detecting the checkpoint's detection or segmentation type from one model selector spanning both folders. It can then apply SAM2 and edge refinement. The existing SEGS-input node below remains available.
+The new [Advanced Detailer](Integrated_Detailer.md) uses image/pipe sockets with IO Detailer or IO KSampler. It accepts external detections or internal YOLO, automatically detecting the checkpoint's detection or segmentation type from one model selector spanning both folders. It can then apply SAM2 or SAM3 segmentation and edge refinement. The existing SEGS-input node below remains available.
 
 ![Detailer with its pipe inputs, Options bar and Sampler, Sizing, Mask and Seed sections](assets/nova-detailer.png)
 

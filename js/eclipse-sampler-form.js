@@ -182,7 +182,10 @@ export class SamplerForm {
             control.dataset.field = key; control.title = field.tooltip; return;
         }
         if (typeof field.default === 'boolean') {
-            const control = button(field.label, field.label, () => this.edit(state => { state.config.parameters[key] = !value; }));
+            const control = button(field.label, field.label, () => this.edit(state => {
+                state.config.parameters[key] = !value;
+                if (key === 'sam2_enabled' && !value && !state.sectionOpen('sam')) state.toggleSection('sam');
+            }));
             control.title = field.tooltip ?? field.label;
             control.dataset.field = key; control.setAttribute('aria-pressed', String(value)); parent.append(control); return;
         }

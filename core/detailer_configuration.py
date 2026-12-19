@@ -1,5 +1,5 @@
 # Additional controls for the integrated detailer. No model imports at startup.
-from .detailer_models import model_files, yolo_files
+from .detailer_models import SAM3_DEFAULT, model_files, sam3_files, yolo_files
 from .image_color_match import COLOR_MATCH_METHODS
 
 PROFILE = 'detailer_auto'
@@ -18,24 +18,34 @@ def integrated_spec(base):
 
     choice('yolo_model', 'YOLO model', 'bbox/face_yolov8m.pt', yolo_files(),
         'Scans models/ultralytics/bbox and models/ultralytics/segm. Detects boxes or segmentation from the loaded checkpoint, regardless of its folder or filename. Non-None pipe detections bypass YOLO.')
+    choice('sam_family', 'SAM version', 'SAM2', ['SAM2', 'SAM3'],
+        'Use Meta SAM2 or ComfyUI’s native SAM3 decoder on each selected box.')
     choice('sam2_model', 'SAM2 model', 'sam2.1_hiera_base_plus.safetensors', model_files('sam2'),
-        'Local SAM2 model file. Only loads when SAM2 is enabled; missing files report an error when run.')
-    for key in ('yolo_model', 'sam2_model'):
+        'Choose a local SAM2 or SAM2.1 checkpoint from models/sam2.')
+    sam3 = sam3_files()
+    choice('sam3_model', 'SAM3 model', sam3[0] if sam3 else SAM3_DEFAULT, sam3,
+        'Choose a local SAM3 or SAM3.1 safetensors checkpoint from models/sam3 or models/checkpoints.')
+    choice('sam_guidance', 'Mask guidance', 'Box', ['Box', 'Box + center'],
+        'Box uses the selected region bounds. Box + center also marks the center as foreground.')
+    for key in ('sam_family', 'sam3_model', 'sam_guidance'):
+        fields[key]['optional'] = True
+    for key in ('yolo_model', 'sam2_model', 'sam3_model'):
         fields[key]['model_file'] = True
     choice('detection_device', 'Detection device', 'default', ['default', 'cpu'],
         'Default uses ComfyUI’s configured device, including its selected GPU and accelerator backend. CPU forces CPU inference. Older Auto/CUDA selections use Default.')
-    choice('precision', 'SAM2 / matting precision', 'fp16', ['fp32', 'fp16', 'bf16'], 'CPU always uses FP32. YOLO uses FP32 on every device.')
-    fields['sam2_enabled'] = {'label': 'SAM2', 'default': False, 'tooltip': 'Segment the original image using the selected region boxes. For SEGS, uses each segment’s bounding box; replaces its mask. SAM2 does not read detection text.'}
-    fields['refine_edges'] = {'label': 'Edges', 'default': False, 'tooltip': 'Refine mask edges with ViTMatte, Guided filter or PyMatting after detection and optional SAM2.'}
+    choice('precision', 'SAM / matting precision', 'fp16', ['fp32', 'fp16', 'bf16'], 'CPU always uses FP32. YOLO uses FP32 on every device.')
+    # Keep the published enable key so existing workflows retain their switch state.
+    fields['sam2_enabled'] = {'label': 'SAM', 'default': False, 'tooltip': 'Use SAM2 or SAM3 to replace each selected mask using its bounding box on the original image. Leave off to keep incoming SEGS masks.'}
+    fields['refine_edges'] = {'label': 'Edges', 'default': False, 'tooltip': 'Refine mask edges with ViTMatte, Guided filter or PyMatting after detection and optional SAM segmentation.'}
     for stage in ('detection', 'segmentation'):
         fields['stop_' + stage] = {'label': 'Stop', 'default': False, 'optional': True,
             'tooltip': f'Stop after the {stage} preview, before the next stage. Queue again with unchanged images and region settings to continue. Sampling seeds advance only when sampling finishes.'}
     number('threshold', 'Confidence threshold', .5, .01, 1, .01, False)
     number('nms_iou', 'NMS overlap', .7, .01, 1, .01, False, 'Suppress overlapping YOLO detections above this intersection-over-union ratio.')
-    number('bbox_dilation', 'Detection mask dilation', 10, 0, 128, tooltip='Square dilation kernel size for internal detections and external boxes, matching Bbox Detector SEGS. 0 disables dilation. SAM2 replaces this mask when enabled; supplied SEGS masks are unchanged.')
+    number('bbox_dilation', 'Detection mask dilation', 10, 0, 128, tooltip='Square dilation kernel size for internal detections and external boxes, matching Bbox Detector SEGS. 0 disables dilation. Dilation skips supplied SEGS. Enabled SAM replaces the mask.')
     number('crop_factor', 'Crop factor', 2.2, 1, 10, .1, False, 'Context around detected or refined regions for diffusion detailing.')
     number('drop_size', 'Drop small regions', 1, 1, 8192)
-    fields['detection'] = {'label': 'Detection', 'default': 'all', 'free_text': True, 'tooltip': 'YOLO class labels, comma-separated, or all. Limited to labels learned by the chosen model. Not a text prompt for SAM2. A pipe detection string takes priority; external boxes/SEGS are already selected upstream.'}
+    fields['detection'] = {'label': 'Detection', 'default': 'all', 'free_text': True, 'tooltip': 'YOLO class labels, comma-separated, or all. A pipe detection string takes priority. External boxes and SEGS are selected upstream. SAM uses the resulting boxes.'}
     choice('selection', 'Region selection', 'Ordered', ['All', 'Ordered'], 'Ordered sorts regions and selects the requested range separately for every image.')
     choice('sort_by', 'Sort by', 'confidence', ['confidence', 'area', 'width', 'height', 'x1', 'y1', 'x2', 'y2', 'none'], 'Size and position use the crop region, matching SEGS Ordered Filter.')
     fields['descending'] = {'label': 'Descending', 'default': True, 'tooltip': 'Highest confidence/largest region first; disable for ascending order.'}

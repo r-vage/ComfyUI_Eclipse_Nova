@@ -13,7 +13,7 @@ The detailer has only **image** and **pipe** inputs and outputs. Connect the ori
 - **bboxes**, **segs**, and **detection** text.
 - **seed**, **sampler_name**, **scheduler**, **steps**, **cfg**, **denoise**.
 
-Detection models, SAM2, matting, mask processing and crop controls stay in the detailer panel. There is no scheduler-function input. IO Detailer can also extract prepared SEGS and masks from the output pipe.
+Detection models, SAM segmentation, matting, mask processing and crop controls stay in the detailer panel. There is no scheduler-function input. IO Detailer can also extract prepared SEGS and masks from the output pipe.
 
 Connected non-None values replace inherited fields. Newly supplied boxes clear inherited SEGS; explicitly supplied SEGS take priority over boxes. A None detection preserves an inherited value. Empty detections select nothing, so that image passes through unchanged.
 
@@ -23,7 +23,7 @@ Connect Smart Detection's **SEGS** output directly to IO Detailer's **segs** inp
 
 Use a String Multiline node with one positive prompt per line. Choose **String List** in Options. Connect the **string** output to a text encoder, then connect the encoded output (optionally through a guidance node) to IO Detailer's **positive** input. ComfyUI encodes each prompt separately. IO Detailer preserves that conditioning list in one pipe, in the same order as the category string: first eyes, then mouth, then breasts. Detection count and sorting do not change that association. If a category has no detections, its conditioning is unused. Labels must match the category names; a mismatched list produces a clear error instead of assigning prompts to the wrong regions.
 
-With a category conditioning list or an active category denoise list and **Combined region** enabled, external categories are combined separately: both eye masks share one sampling pass, mouth regions another, and breast masks another. Gaps between masks remain unmasked unless Fill bounding box is enabled. With Combined region disabled, instances retain separate sampling passes but use their category's prompt and denoise. SAM2 and edge refinement retain labels. Passes build on the same image so later categories preserve earlier edits.
+With a category conditioning list or an active category denoise list and **Combined region** enabled, external categories are combined separately: both eye masks share one sampling pass, mouth regions another, and breast masks another. Gaps between masks remain unmasked unless Fill bounding box is enabled. With Combined region disabled, instances retain separate sampling passes but use their category's prompt and denoise. Both SAM versions and edge refinement retain labels. Passes build on the same image so later categories preserve earlier edits.
 
 A single positive conditioning applies to all selected regions. A multiline string stays one prompt. Choose **String List** for separate entries before encoding. The detailer uses encoded tensors unchanged, including advanced encoder weighting, pooled output, guidance, masks, references and scheduled conditioning entries. It performs no internal text encoding.
 
@@ -47,7 +47,7 @@ External **SEGS** in the pipe take priority, then external **BBOXES**. If both a
 
 The loaded checkpoint determines whether to use bounding-box detection or segmentation, regardless of its filename or folder. Detection checkpoints create rectangular masks; segmentation checkpoints retain their predicted masks. Existing BBox/Segm configurations restore the model selected in that mode. A pipe connection alone does not disable YOLO. Click **YOLO** in the Mode bar to open the detection settings.
 
-The **SAM2** toggle optionally replaces each selected region’s mask using its bounding box. **Edges** independently enables ViTMatte, Guided filter or PyMatting. Either can be used with internal YOLO, SmartLLM boxes or supplied SEGS. Upstream detection connections are evaluated before the detailer, even when their result is None.
+Enable **SAM** to replace each selected mask using its bounding box on the original image. If Smart Detection or a segmentation model already supplies the masks you want, leave **SAM** off. **Edges** works independently with ViTMatte, Guided filter or PyMatting. Upstream detection connections are evaluated before the detailer, even when their result is None.
 
 ## YOLO detection
 
@@ -55,45 +55,55 @@ Choose a model, confidence threshold, overlap threshold, detection-mask dilation
 
 **Region selection** can keep all regions or sort and take a range. The default selects the highest-confidence region in each image, matching the face-detailing flow: threshold **0.5**, dilation **10**, crop factor **2.2**, and one region starting at zero. Sorting by size or position uses the crop region, like SEGS Ordered Filter. A count of zero selects nothing.
 
-## SmartLLM boxes and SAM2
+## SAM segmentation
 
-Keep **Smart Detection → Detection to Bboxes** upstream and connect its **bboxes** output to **IO Detailer**. Feed the detailer the original image in the same order. Avoid images with rectangles already drawn on them: branch the original image before detection, or disable Smart Detection’s **Preview Boxes**. Free-text targets such as “mouth” remain in SmartLLM; SAM2 does not interpret the Detection string.
+Turn on **SAM** in the Mode bar to open **SAM segmentation**. Under **SAM version**, choose **SAM2** or **SAM3**. Each version remembers its own model. Existing workflows keep their SAM2 switch state, checkpoint and box guidance.
 
-The default SAM2 model is **sam2.1_hiera_base_plus.safetensors**. **External boxes** can use all supplied boxes, the first box, or zero-based indices such as `0,2`. Coordinates are clipped to the image boundaries. Common region selection follows this preselection. For every selected box, the highest-scoring SAM2 candidate is retained. Instances stay separate unless **Combined region** is enabled.
+- **Box** uses the bounds of each selected region. SAM2 keeps the highest-scoring candidate. SAM3 uses ComfyUI’s native interactive decoder and keeps connected mask components that intersect the box, including their edges outside it.
+- **Box + center** adds a foreground point at the center of each box. Prefer **Box** when the center might fall on the background.
 
-The mask processing order is:
+For SmartLLM, connect Smart Detection’s **SEGS** through **IO Detailer** to retain labels, or use **Detection to Bboxes** and connect **bboxes**. Pass the original image in the same order without drawn boxes. Enter targets such as “mouth” in Smart Detection. Neither SAM version needs a text prompt.
+
+**External boxes** accepts all boxes, the first box, or zero-based indices such as `0,2`. The detailer clips coordinates to the image and applies **Region selection** next. Instances stay separate unless **Combined region** is enabled.
+
+### Mask processing order
 
 1. External detections or internal YOLO, followed by region selection.
-2. Optional SAM2 segmentation at the source image size.
+2. Optional SAM2 or SAM3 segmentation, with masks restored to the source image size.
 3. Optional **ViTMatte**, **Guided filter** or **PyMatting** edge refinement.
 4. Black/white point adjustment when refinement is enabled.
 5. Optional inversion, grow/shrink and blur.
 6. Conversion to combined or separate SEGS, then diffusion detailing.
 
-SAM2 and Edges start disabled. Edge defaults are ViTMatte, erode **3**, dilate **4**, black point **0.15**, white point **0.99** and **2 MP**. Grow and blur start at zero; instances stay separate. To reproduce the supplied LayerMask flow, enable SAM2 and Edges, select all regions, set grow/blur to **3**, enable Combined region, use crop factor **2** and minimum size **10**. ViTMatte receives the original image and a trimap derived from the selected mask. The trimap uses five erosion/dilation iterations; the finished mask returns to the source image dimensions.
+**SAM** and **Edges** start disabled. Edge defaults are ViTMatte, erode **3**, dilate **4**, black point **0.15**, white point **0.99** and **2 MP**. Grow and blur start at zero. To reproduce the LayerMask flow, enable **SAM** with **SAM2**, enable **Edges**, select all regions, set grow and blur to **3**, enable **Combined region**, use crop factor **2** and minimum size **10**. ViTMatte receives the original image and a trimap derived from the selected mask. The trimap uses five erosion and dilation iterations. The finished mask returns to the source image dimensions.
 
 The integrated adapters use the model libraries directly. LayerStyle and Impact Pack do not need to be installed. Eclipse reuses its included Impact-derived diffusion detailer and mask-to-SEGS helper. The mask preparation sequence was informed by LayerStyle’s SAM2Ultra and MaskGrow nodes; Guided filter and PyMatting are alternative refinement methods and need not produce identical edges to LayerStyle.
 
 ## Models and optional dependencies
 
-Install the optional backends with the Python environment that runs ComfyUI:
+SAM3 uses ComfyUI’s native interactive decoder, verified with ComfyUI 0.48.0. With incoming boxes or SEGS, SAM3 works without installing SmartLLM, Easy SAM3 or the Meta SAM2 package.
+
+For YOLO, SAM2 or matting, install the optional backends in the Python environment that runs ComfyUI.
 
 ```bash
 python -m pip install -r custom_nodes/ComfyUI_Eclipse_Nova/requirements-detailer.txt
 ```
 
-The file includes Ultralytics, Meta SAM2, Transformers with ViTMatte, and PyMatting. They load only when needed. Supplied SEGS/boxes with SAM2 and Edges disabled require none of these optional model backends.
+The file includes Ultralytics, Meta SAM2, Transformers with ViTMatte, and PyMatting. Each loads only when needed.
 
-Place local model files under ComfyUI’s model directory:
+### Local models
+
+Place model files under ComfyUI’s `models` directory.
 
 - `ultralytics/bbox/face_yolov8m.pt` — standard Ultralytics detection checkpoint. Other detection models in this folder appear in the selector.
 - `ultralytics/segm/person_yolov8m-seg.pt` — standard Ultralytics segmentation checkpoint for Segm mode.
 - `sam2/sam2.1_hiera_base_plus.safetensors` — SAM2/SAM2.1 Hiera tiny, small, base_plus or large checkpoints. Filenames must identify the architecture. FP16 safetensors variants are supported.
+- `sam3/sam3-fp16.safetensors` — preferred when installed. The **SAM3** picker accepts native SAM3 and SAM3.1 safetensors under `sam3/` and SAM3-named files under `checkpoints/`, including `checkpoints/sam31MultiplexFp16_31.safetensors`.
 - `vitmatte/model.safetensors`, `vitmatte/config.json`, `vitmatte/preprocessor_config.json` — local ViTMatte files. `vitmatte-base-composition-1k` is also recognized.
 
 Restart ComfyUI after installing dependencies or adding model files. The node does not download models automatically, substitute a different checkpoint, or enable remote model code. YOLO checkpoint loading uses a restricted architecture allowlist and PyTorch’s weights-only loader, including nested YOLO9/11/12 blocks, known training-loss state and older Dill-serialized module sets. Classification models cannot supply regions and are rejected with a specific explanation. Other unsupported checkpoints report their filename and rejected class names. A saved model that is unavailable stays visible and produces a clear execution error only when that backend is used.
 
-**Detection device** offers **default** and **cpu**. Default follows ComfyUI’s configured accelerator and GPU index, including AMD/ROCm or DirectML when configured in ComfyUI. Older Auto/CUDA selections load as Default. CPU forces FP32; SAM2 and matting can use FP16/BF16 through PyTorch’s CUDA/ROCm backend. YOLO uses FP32. Detection and matting models are released after their pass, before diffusion detailing; there is no persistent model cache.
+**Detection device** offers **default** and **cpu**. Default follows ComfyUI’s configured accelerator and GPU index, including AMD/ROCm or DirectML when configured in ComfyUI. Older Auto/CUDA selections load as Default. CPU uses FP32. **SAM / matting precision** sets the requested precision on the accelerator. YOLO uses FP32. The detailer releases detection, SAM and matting models before diffusion sampling.
 
 Official model documentation: [Meta SAM2](https://github.com/facebookresearch/sam2), [ViTMatte](https://huggingface.co/docs/transformers/model_doc/vitmatte), [Ultralytics](https://docs.ultralytics.com/).
 
@@ -138,13 +148,13 @@ Inspect the final **image** output with Image Comparer. Corrected crops also ent
 effective settings are recorded under `detailer_settings` in the pipe.
 
 Color matching works independently of **Use pipe settings** and **Noise mask**.
-It does not change detection, SAM2, matting, prompts or sampling parameters.
+It does not change detection, SAM segmentation, matting, prompts or sampling parameters.
 
 ## Reviewing detections and masks
 
-**Detection preview** shows the selected bounding boxes, labels and confidence before SAM2. **Segmentation preview** overlays the final prepared mask in green after SAM2, edge refinement and mask processing. Both sections can be collapsed or pinned, and their preview areas can be resized independently. Preview heights are saved with the workflow, including when their sections are collapsed. Click to cycle through a batch or double-click for the grid.
+**Detection preview** shows the selected bounding boxes, labels and confidence before SAM segmentation. **Segmentation preview** overlays the final prepared mask in green after segmentation, edge refinement and mask processing. Both sections can be collapsed or pinned, and their preview areas can be resized independently. Preview heights are saved with the workflow, including when their sections are collapsed. Click to cycle through a batch or double-click for the grid.
 
-Each preview section has its own **Stop** button, disabled by default. Detection Stop pauses before segmentation; Segmentation Stop pauses before diffusion sampling. The paused section opens automatically. Queue again with unchanged images and region settings to continue. With both enabled, the first queue stops at detection, the second at segmentation, and the third samples. Changing the relevant inputs requires another review; changing only sampling settings does not invalidate the prepared regions.
+Each preview section has its own **Stop** button, disabled by default. Detection Stop pauses before segmentation; Segmentation Stop pauses before diffusion sampling. The paused section opens automatically. Queue again with unchanged images and region settings to continue. With both enabled, the first queue stops at detection, the second at segmentation, and the third samples. During review, changing the SAM version, active checkpoint or mask guidance refreshes the segmentation while reusing the selected detections. Changing only sampling settings keeps the prepared regions.
 
 Each detailer has independent reviews and completed results, including duplicated nodes with identical inputs. With several detailers, requeueing may reach the next node's enabled review stage. Leave the Stop buttons enabled: previously reviewed stages continue automatically when their inputs are unchanged.
 

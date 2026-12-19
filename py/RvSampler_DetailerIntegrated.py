@@ -1,4 +1,4 @@
-# Pipe-based detection, optional SAM2/matting and diffusion detailing.
+# Pipe-based detection, optional SAM segmentation and matting, then diffusion detailing.
 import json
 from functools import partial
 
@@ -38,7 +38,7 @@ class RvSampler_DetailerIntegrated(io.ComfyNode):
         return io.Schema(
             node_id=NODE_ID, display_name='Detailer (Advanced)',
             category=CATEGORY.MAIN.value + CATEGORY.SAMPLER.value,
-            description='Use external detections from the PIPE or a local YOLO model, automatically detecting boxes or segmentation from its checkpoint. Optionally refine with SAM2 and matting before diffusion detailing. Detection models are released before sampling. IO Detailer and IO KSampler pipes are supported.',
+            description='Use external detections from the PIPE or a local YOLO model, automatically detecting boxes or segmentation from its checkpoint. Optionally refine with SAM2 or SAM3 and matting before diffusion detailing. Detection models are released before sampling. IO Detailer and IO KSampler pipes are supported.',
             is_input_list=True, is_output_node=True,
             inputs=[
                 io.Image.Input('image', tooltip='Original images, as a batch or list. Do not use an image with drawn detection boxes.'),

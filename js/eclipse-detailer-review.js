@@ -33,7 +33,7 @@ export class DetailerReview {
             // Keep the same description before/after execution so an already
             // open section does not grow when a result or review stop arrives.
             const note = element('div', 'en-panel-note', stage === 'detection'
-                ? 'Selected boxes before SAM2 and mask refinement.' : 'Green shows the final mask used for detailing.');
+                ? 'Selected boxes before SAM and mask refinement.' : 'Green shows the final mask used for detailing.');
             body.append(canvas, note);
             preview.img.alt = title;
             this.stages[stage] = { title, preview, body, note, canvas };

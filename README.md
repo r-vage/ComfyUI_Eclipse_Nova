@@ -121,7 +121,7 @@ combining audio clips with different sample rates. See [bundled fonts](fonts/REA
 for the fonts installed in an empty `models/fonts` directory.
 
 The [Advanced Detailer](Readme/Integrated_Detailer.md)
-has optional YOLO, SAM2 and matting backends. The diffusion detailer engine is included in Eclipse.
+supports optional YOLO detection, SAM2 or native SAM3 segmentation, and matting. The diffusion detailer engine is included in Eclipse.
 Check the relevant guide
 before using those features. Wildcard Processor uses Nova’s own engine and does
 not require Impact Pack.
