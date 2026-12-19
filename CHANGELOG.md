@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-19
+
+### Version: 1.2.8
+
+- **Fix**
+  - Fast Mode Toggle, Fast Mode Toggle Native and Fast Mode Switcher keep their connections collapsed when switching workflow tabs or subgraphs, even when another graph reuses the same node ID.
+- **Changed files**
+  - js/eclipse-mode-nodes.js
+  - pyproject.toml
+
 ## 2026-12-18
 
 ### Version: 1.2.7

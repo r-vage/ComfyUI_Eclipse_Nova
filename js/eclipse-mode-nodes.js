@@ -20,33 +20,40 @@ const MODE_ALWAYS = 0,
     MODE_MUTE = 2,
     MODE_BYPASS = 4;
 let _collapseStyle = null;
-const _collapsedNodeIds = new Set();
+// Tabs retain live graphs, and node IDs are only unique inside one graph.
+const _collapsedNodeIdsByGraph = new WeakMap();
 
 function _updateCollapseStyleSheet() {
+    const ids = _collapsedNodeIdsByGraph.get(app.canvas?.graph);
+    if (!ids?.size) {
+        if (_collapseStyle) _collapseStyle.textContent = '';
+        return;
+    }
     if (!_collapseStyle) {
         _collapseStyle = document.createElement('style');
         _collapseStyle.id = 'eclipse-collapse-connections';
         document.head.appendChild(_collapseStyle);
     }
-    if (0 === _collapsedNodeIds.size) {
-        _collapseStyle.textContent = '';
-        return;
-    }
-    const selector = [..._collapsedNodeIds].map((id) => `[data-node-id="${id}"] .lg-slot--input`).join(',\n');
+    const selector = [...ids].map((id) => `[data-node-id="${id}"] .lg-slot--input`).join(',\n');
     _collapseStyle.textContent = `${selector} {\n        height: 0 !important;\n        min-height: 0 !important;\n        overflow: hidden !important;\n        margin: 0 !important;\n        padding: 0 !important;\n        pointer-events: none !important;\n    }`;
 }
 
 function setCollapseCSS(node, collapsed) {
-    if (null == node.id) return;
-    const idStr = String(node.id);
+    const graph = node.graph;
+    if (!graph || node.id == null) return;
+    const id = String(node.id);
+    let ids = _collapsedNodeIdsByGraph.get(graph);
     if (collapsed) {
-        if (_collapsedNodeIds.has(idStr)) return;
-        _collapsedNodeIds.add(idStr);
-    } else {
-        if (!_collapsedNodeIds.has(idStr)) return;
-        _collapsedNodeIds.delete(idStr);
+        if (!ids) {
+            ids = new Set();
+            _collapsedNodeIdsByGraph.set(graph, ids);
+        }
+        if (ids.has(id)) return;
+        ids.add(id);
+    } else if (!ids?.delete(id)) {
+        return;
     }
-    _updateCollapseStyleSheet();
+    if (graph === app.canvas?.graph) _updateCollapseStyleSheet();
 }
 const NODE_NAMES = {
     FAST_MODE_TOGGLE: 'Fast Mode Toggle [Eclipse Nova]',
@@ -3896,6 +3903,8 @@ app.registerExtension({
     async setup() {
         patchSubgraphOps();
         _installNativeModePromotionInteractionBridge();
+        // Returning to a cached workflow or subgraph skips node configuration.
+        app.canvas?.canvas?.addEventListener('litegraph:set-graph', _updateCollapseStyleSheet);
     },
     async beforeLoadGraph() {
         // Subgraph definitions configure before loadedGraphNode callbacks.
